@@ -142,243 +142,379 @@ export default function DashboardPage() {
     await fetchDashboard();
   }
 
+  function exportAuditCsv() {
+    if (logs.length === 0) return;
+    const headers = [
+      "id",
+      "user_role",
+      "query_masked",
+      "pii_entities",
+      "injection_blocked",
+      "cache_hit",
+      "llm_provider",
+      "latency_ms",
+      "tokens_used",
+      "cost_usd",
+      "created_at",
+    ];
+    const escapeCell = (val: unknown) => `"${String(val ?? "").replace(/"/g, '""')}"`;
+    const rows = logs.map((r) =>
+      [
+        r.id,
+        r.user_role,
+        r.query_masked,
+        (r.pii_entities_found || []).join("|"),
+        r.injection_blocked,
+        r.cache_hit,
+        r.llm_provider,
+        r.latency_ms,
+        r.tokens_used,
+        r.cost_usd,
+        r.created_at ?? "",
+      ]
+        .map(escapeCell)
+        .join(",")
+    );
+    const csv = [headers.join(","), ...rows].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "veilguard-audit-logs.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   const providerEntries = analytics
     ? Object.entries(analytics.provider_breakdown).sort((a, b) => b[1] - a[1])
     : [];
   const totalProviderHits = providerEntries.reduce((acc, [, v]) => acc + v, 0) || 1;
   const blockedCount = auditResults.filter((r) => r.blocked).length;
 
+  // Build SVG Latency Sparkline (chronological order of latest 16 requests)
+  const chartPoints = [...logs].slice(0, 16).reverse();
+  const maxLat = Math.max(...chartPoints.map((p) => p.latency_ms || 1), 100);
+  const svgCoords = chartPoints.map((p, idx) => {
+    const x = chartPoints.length > 1 ? 14 + (idx / (chartPoints.length - 1)) * 372 : 200;
+    const y = 94 - ((p.latency_ms || 0) / maxLat) * 78;
+    return { x, y, hit: p.cache_hit, blocked: p.injection_blocked, ms: Math.round(p.latency_ms) };
+  });
+  const polylineStr = svgCoords.map((c) => `${c.x},${c.y}`).join(" ");
+  const areaStr =
+    svgCoords.length >= 2 ? `14,104 ${polylineStr} ${svgCoords[svgCoords.length - 1].x},104` : "";
+
   return (
-    <div className="min-h-screen flex flex-col bg-[#151619] text-[#F5F5F2]">
+    <div className="relative min-h-screen flex flex-col bg-[#0B0B0C] text-white overflow-hidden">
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_75%_50%_at_75%_10%,rgba(138,141,147,0.10),transparent_60%)]" />
+      <div className="pointer-events-none absolute inset-0 bg-grain" />
+
       <TopNav user={user} />
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-6 py-8 space-y-8">
+      <main className="relative z-10 flex-1 max-w-7xl w-full mx-auto px-6 md:px-8 py-10 space-y-8">
         {/* Header */}
-        <div className="border-b border-white/10 pb-5 flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <p className="font-mono text-[11px] uppercase tracking-widest text-[#C6F432]">
+        <div className="border-b border-white/[0.08] pb-6 flex flex-wrap items-end justify-between gap-4">
+          <div className="space-y-2">
+            <span className="inline-block px-3 py-1 rounded-full border border-white/15 bg-white/[0.03] text-[#8A8D93] text-xs font-medium">
               Observability / FinOps &amp; Security Telemetry
-            </p>
-            <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-white mt-1">
-              Gateway Analytics &amp; Audit Ledger
+            </span>
+            <h1 className="text-3xl md:text-4xl font-normal tracking-[-0.03em] text-white">
+              Gateway analytics &amp;{" "}
+              <span className="font-serif italic text-[#C6F432]">audit</span> ledger.
             </h1>
           </div>
-          <button
-            onClick={fetchDashboard}
-            disabled={loading}
-            className="font-mono text-xs uppercase tracking-wider px-3.5 py-2 border border-white/20 text-white hover:border-[#C6F432] cursor-pointer"
-          >
-            {loading ? "REFRESHING..." : "REFRESH DATA"}
-          </button>
+
+          <div className="flex flex-wrap items-center gap-3">
+            {!logsDenied && logs.length > 0 && (
+              <button
+                onClick={exportAuditCsv}
+                className="text-xs font-medium px-4 py-2 rounded-full border border-white/15 bg-[#131417] text-white hover:border-[#C6F432] hover:text-[#C6F432] transition-colors cursor-pointer"
+              >
+                Export Audit CSV
+              </button>
+            )}
+            <button
+              onClick={fetchDashboard}
+              disabled={loading}
+              className="text-xs font-semibold px-4 py-2 rounded-full bg-[#C6F432] text-[#0B0B0C] cursor-pointer disabled:opacity-50"
+            >
+              {loading ? "Refreshing..." : "Refresh Data"}
+            </button>
+          </div>
         </div>
 
-        {/* 4-Column Flat Typographic Metric Strip (Zero Bento Slop) */}
-        <section className="grid grid-cols-2 lg:grid-cols-4 border border-white/10 border-t-white/20 bg-[#1B1C20] divide-y lg:divide-y-0 lg:divide-x divide-white/10">
-          <div className="p-5 space-y-1.5">
-            <div className="font-mono text-[11px] uppercase text-white/55">Total Queries</div>
-            <div className="text-3xl font-bold font-mono text-white">
+        {/* 4-Column Flat Typographic Metric Strip */}
+        <section className="grid grid-cols-2 lg:grid-cols-4 rounded-2xl border border-white/[0.09] border-t-white/20 bg-[#131417]/90 divide-y lg:divide-y-0 lg:divide-x divide-white/[0.08]">
+          <div className="p-6 space-y-1.5">
+            <div className="text-xs text-[#8A8D93]">Total Queries</div>
+            <div className="text-3xl font-semibold font-mono text-white">
               {analytics ? analytics.total_queries : "--"}
             </div>
             <div className="font-mono text-[11px] text-[#C6F432]">
-              CACHE HIT RATE: {analytics ? `${analytics.cache_hit_rate_pct}%` : "--"}
+              Cache Hit: {analytics ? `${analytics.cache_hit_rate_pct}%` : "--"}
             </div>
           </div>
 
-          <div className="p-5 space-y-1.5">
-            <div className="font-mono text-[11px] uppercase text-white/55">Cache vs LLM Latency</div>
-            <div className="text-3xl font-bold font-mono text-[#C6F432]">
+          <div className="p-6 space-y-1.5">
+            <div className="text-xs text-[#8A8D93]">Cache vs LLM Latency</div>
+            <div className="text-3xl font-semibold font-mono text-[#C6F432]">
               {analytics ? `${Math.round(analytics.avg_cache_latency_ms)}ms` : "--"}
             </div>
-            <div className="font-mono text-[11px] text-white/60">
-              AVG LLM: {analytics ? `${Math.round(analytics.avg_llm_latency_ms)}ms` : "--"}
+            <div className="font-mono text-[11px] text-[#8A8D93]">
+              Avg LLM: {analytics ? `${Math.round(analytics.avg_llm_latency_ms)}ms` : "--"}
             </div>
           </div>
 
-          <div className="p-5 space-y-1.5">
-            <div className="font-mono text-[11px] uppercase text-white/55">Security Intercepts</div>
-            <div className="text-3xl font-bold font-mono text-white">
+          <div className="p-6 space-y-1.5">
+            <div className="text-xs text-[#8A8D93]">Security Intercepts</div>
+            <div className="text-3xl font-semibold font-mono text-white">
               {analytics ? analytics.injections_blocked : "--"}
             </div>
-            <div className="font-mono text-[11px] text-white/60">
-              PII MASKED EVENTS: {analytics ? analytics.pii_redactions : "--"}
+            <div className="font-mono text-[11px] text-[#8A8D93]">
+              PII Masked: {analytics ? analytics.pii_redactions : "--"}
             </div>
           </div>
 
-          <div className="p-5 space-y-1.5">
-            <div className="font-mono text-[11px] uppercase text-white/55">Spend vs Saved</div>
-            <div className="text-3xl font-bold font-mono text-white">
+          <div className="p-6 space-y-1.5">
+            <div className="text-xs text-[#8A8D93]">Spend vs Saved</div>
+            <div className="text-3xl font-semibold font-mono text-white">
               {analytics ? `$${analytics.total_cost_usd.toFixed(4)}` : "--"}
             </div>
             <div className="font-mono text-[11px] text-[#C6F432]">
-              EST. SAVED: {analytics ? `$${analytics.estimated_cost_saved_usd.toFixed(4)}` : "--"}
+              Saved: {analytics ? `$${analytics.estimated_cost_saved_usd.toFixed(4)}` : "--"}
             </div>
           </div>
         </section>
 
-        {/* Middle Split: Provider Routing Split + Live 5-Attack Security Audit */}
+        {/* Middle Row: SVG Latency Trend + Provider Split + Live Security Audit */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* Provider Distribution */}
-          <section className="lg:col-span-5 bg-[#1B1C20] border border-white/10 p-5 space-y-4">
-            <div className="border-b border-white/10 pb-3 flex justify-between items-center font-mono text-xs">
-              <span className="uppercase tracking-wider text-white">Provider Routing Split</span>
-              <span className="text-white/50">
-                TOKENS: {analytics ? analytics.total_tokens : 0}
-              </span>
-            </div>
-
-            {providerEntries.length === 0 ? (
-              <p className="font-mono text-xs text-white/45 py-4">No requests logged yet.</p>
-            ) : (
-              <div className="space-y-3">
-                {providerEntries.map(([provider, count]) => {
-                  const pct = Math.round((count / totalProviderHits) * 100);
-                  const isCache = provider.includes("cache");
-                  const isBlocked = provider.includes("blocked");
-                  return (
-                    <div key={provider} className="space-y-1">
-                      <div className="flex justify-between font-mono text-xs">
-                        <span className="text-white/85 truncate max-w-[70%]">{provider}</span>
-                        <span className="text-white/65">
-                          {count} ({pct}%)
-                        </span>
-                      </div>
-                      <div className="h-2 bg-[#121316] w-full">
-                        <div
-                          className={`h-full ${
-                            isBlocked
-                              ? "bg-[#EF4444]"
-                              : isCache
-                              ? "bg-[#C6F432]"
-                              : "bg-white/75"
-                          }`}
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
+          {/* Left: SVG Latency Trend & Provider Split */}
+          <div className="lg:col-span-5 space-y-6">
+            {/* Custom SVG Latency Curve (Northline Style) */}
+            <section className="rounded-2xl bg-[#131417]/90 border border-white/[0.09] border-t-white/20 p-5 space-y-3">
+              <div className="flex justify-between items-center text-xs">
+                <span className="font-medium text-white">Request Latency Trend</span>
+                <span className="font-mono text-[11px] text-[#8A8D93]">
+                  Peak: {Math.round(maxLat)}ms
+                </span>
               </div>
-            )}
-          </section>
 
-          {/* Interactive Live 5-Attack Red-Team Runner */}
-          <section className="lg:col-span-7 bg-[#1B1C20] border border-white/10 border-t-white/20 p-5 space-y-4">
-            <div className="border-b border-white/10 pb-3 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="font-mono text-xs uppercase tracking-wider text-white">
-                  Live Adversarial Security Audit
-                </h2>
-                <p className="font-mono text-[11px] text-white/55 mt-0.5">
-                  Fires 5 real prompt-injection attacks against your live gateway
-                </p>
-              </div>
-              <button
-                onClick={runLiveSecurityAudit}
-                disabled={auditing}
-                className="px-4 py-2 bg-[#C6F432] text-[#151619] font-mono text-xs font-bold uppercase tracking-wider disabled:opacity-50 cursor-pointer"
-              >
-                {auditing ? "TESTING FIREWALL..." : "RUN 5-ATTACK AUDIT ->"}
-              </button>
-            </div>
-
-            {auditResults.length === 0 ? (
-              <div className="bg-[#121316] border border-white/10 p-4 font-mono text-xs text-white/50">
-                Click &quot;RUN 5-ATTACK AUDIT&quot; to test live HTTP 403 blocking and append real
-                intercepts to the PostgreSQL audit ledger below.
-              </div>
-            ) : (
-              <div className="space-y-2">
-                <div className="font-mono text-xs flex justify-between items-center pb-1">
-                  <span className="text-white/70">LIVE SCORE:</span>
-                  <span className="text-[#C6F432] font-bold">
-                    {blockedCount}/{auditResults.length} BLOCKED (403)
-                  </span>
+              {svgCoords.length < 2 ? (
+                <div className="h-28 flex items-center justify-center font-mono text-xs text-[#8A8D93] bg-[#0B0B0C] rounded-xl border border-white/[0.06]">
+                  {logsDenied
+                    ? "Latency history restricted to ADMIN"
+                    : "Run 2+ queries to plot live latency curve"}
                 </div>
-                {auditResults.map((r, i) => (
-                  <div
-                    key={i}
-                    className="flex items-center justify-between gap-3 bg-[#121316] border border-white/10 px-3 py-2 font-mono text-[11px]"
-                  >
-                    <span className="text-white/80 truncate">{r.prompt}</span>
-                    <span
-                      className={`shrink-0 px-2 py-0.5 font-semibold ${
-                        r.blocked
-                          ? "bg-[#C6F432]/15 text-[#C6F432] border border-[#C6F432]/40"
-                          : "bg-[#2A1416] text-[#FCA5A5] border border-[#EF4444]/50"
-                      }`}
-                    >
-                      {r.blocked ? "BLOCKED 403" : `STATUS ${r.status}`}
+              ) : (
+                <div className="bg-[#0B0B0C] rounded-xl border border-white/[0.06] p-3">
+                  <svg viewBox="0 0 400 108" className="w-full h-28 overflow-visible">
+                    <defs>
+                      <linearGradient id="limeArea" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="rgba(198,244,50,0.30)" />
+                        <stop offset="100%" stopColor="rgba(198,244,50,0.0)" />
+                      </linearGradient>
+                    </defs>
+                    <polygon points={areaStr} fill="url(#limeArea)" />
+                    <polyline
+                      fill="none"
+                      stroke="#C6F432"
+                      strokeWidth="2"
+                      strokeLinejoin="round"
+                      points={polylineStr}
+                    />
+                    {svgCoords.map((pt, i) => (
+                      <circle
+                        key={i}
+                        cx={pt.x}
+                        cy={pt.y}
+                        r="3"
+                        fill={pt.blocked ? "#EF4444" : pt.hit ? "#C6F432" : "#FFFFFF"}
+                      >
+                        <title>{`${pt.ms}ms`}</title>
+                      </circle>
+                    ))}
+                  </svg>
+                  <div className="flex justify-between font-mono text-[10px] text-[#8A8D93] mt-1">
+                    <span>Oldest</span>
+                    <span className="text-[#C6F432]">Green = Cache Hit / White = LLM / Red = Blocked</span>
+                    <span>Latest</span>
+                  </div>
+                </div>
+              )}
+            </section>
+
+            {/* Provider Routing Split */}
+            <section className="rounded-2xl bg-[#131417]/90 border border-white/[0.09] p-5 space-y-4">
+              <div className="border-b border-white/[0.08] pb-3 flex justify-between items-center text-xs">
+                <span className="font-medium text-white">Provider Routing Split</span>
+                <span className="font-mono text-[11px] text-[#8A8D93]">
+                  Tokens: {analytics ? analytics.total_tokens : 0}
+                </span>
+              </div>
+
+              {providerEntries.length === 0 ? (
+                <p className="font-mono text-xs text-[#8A8D93] py-2">No requests logged yet.</p>
+              ) : (
+                <div className="space-y-3">
+                  {providerEntries.map(([provider, count]) => {
+                    const pct = Math.round((count / totalProviderHits) * 100);
+                    const isCache = provider.includes("cache");
+                    const isBlocked = provider.includes("blocked");
+                    return (
+                      <div key={provider} className="space-y-1.5">
+                        <div className="flex justify-between font-mono text-xs">
+                          <span className="text-white/85 truncate max-w-[70%]">{provider}</span>
+                          <span className="text-[#8A8D93]">
+                            {count} ({pct}%)
+                          </span>
+                        </div>
+                        <div className="h-2 rounded-full bg-[#0B0B0C] w-full overflow-hidden">
+                          <div
+                            className={`h-full rounded-full ${
+                              isBlocked
+                                ? "bg-[#EF4444]"
+                                : isCache
+                                ? "bg-[#C6F432]"
+                                : "bg-white/75"
+                            }`}
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          </div>
+
+          {/* Right: Interactive Live 5-Attack Security Audit */}
+          <section className="lg:col-span-7 relative rounded-2xl bg-[#131417]/90 border border-white/[0.09] border-t-white/20 p-6 flex flex-col justify-between space-y-5">
+            <div className="space-y-4">
+              <div className="border-b border-white/[0.08] pb-4 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-medium text-white">
+                    Live Adversarial Security Audit
+                  </h2>
+                  <p className="text-xs text-[#8A8D93] mt-0.5">
+                    Fires 5 real prompt-injection attacks against your live gateway
+                  </p>
+                </div>
+                <button
+                  onClick={runLiveSecurityAudit}
+                  disabled={auditing}
+                  className="px-4 py-2 rounded-full bg-[#C6F432] text-[#0B0B0C] text-xs font-semibold tracking-wide disabled:opacity-50 cursor-pointer"
+                >
+                  {auditing ? "Testing Firewall..." : "Run 5-Attack Audit"}
+                </button>
+              </div>
+
+              {auditResults.length === 0 ? (
+                <div className="bg-[#0B0B0C] rounded-xl border border-white/[0.08] p-5 text-xs text-[#8A8D93] leading-relaxed">
+                  Click &quot;Run 5-Attack Audit&quot; to test live HTTP 403 blocking across
+                  jailbreaks, RBAC overrides, and PII bypass prompts. Every intercept
+                  automatically appends to PostgreSQL below.
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  <div className="font-mono text-xs flex justify-between items-center pb-1">
+                    <span className="text-[#8A8D93]">Live Firewall Score</span>
+                    <span className="text-[#C6F432] font-semibold">
+                      {blockedCount}/{auditResults.length} Blocked (403)
                     </span>
                   </div>
-                ))}
-              </div>
-            )}
+                  {auditResults.map((r, i) => (
+                    <div
+                      key={i}
+                      className="flex items-center justify-between gap-3 bg-[#0B0B0C] rounded-xl border border-white/[0.08] px-4 py-2.5 font-mono text-[11px]"
+                    >
+                      <span className="text-white/80 truncate">{r.prompt}</span>
+                      <span
+                        className={`shrink-0 px-2.5 py-0.5 rounded-full font-semibold ${
+                          r.blocked
+                            ? "bg-[#C6F432]/15 text-[#C6F432] border border-[#C6F432]/35"
+                            : "bg-[#2A1416] text-[#FCA5A5] border border-[#EF4444]/50"
+                        }`}
+                      >
+                        {r.blocked ? "BLOCKED 403" : `STATUS ${r.status}`}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="pt-3 border-t border-white/[0.08] flex flex-wrap justify-between gap-2 font-mono text-[11px] text-[#8A8D93]">
+              <span>Colab DistilBERT Eval F1: 92.86%</span>
+              <span>Red-Team Benchmark: 16/16 Blocked</span>
+            </div>
           </section>
         </div>
 
         {/* Immutable Audit Log Ledger */}
-        <section className="bg-[#1B1C20] border border-white/10 overflow-x-auto">
-          <div className="px-4 py-3 border-b border-white/10 bg-[#121316] flex items-center justify-between font-mono text-xs">
-            <span className="uppercase tracking-wider text-white">Immutable Audit Log Ledger</span>
-            <span className="text-white/50">LATEST 25 RECORDS</span>
+        <section className="rounded-2xl bg-[#131417]/90 border border-white/[0.09] border-t-white/20 overflow-x-auto">
+          <div className="px-5 py-4 border-b border-white/[0.08] bg-[#0B0B0C]/60 flex items-center justify-between text-xs">
+            <span className="font-medium text-white">Immutable Audit Log Ledger</span>
+            <span className="font-mono text-[11px] text-[#8A8D93]">Latest 25 records</span>
           </div>
 
           {logsDenied ? (
-            <div className="p-8 text-center font-mono text-xs text-[#FCA5A5] bg-[#2A1416]/40">
-              ACCESS DENIED (HTTP 403): Full compliance audit logs are restricted to ADMIN role. Switch to Aarav (ADMIN) to inspect.
+            <div className="p-10 text-center font-mono text-xs text-[#FCA5A5] bg-[#2A1416]/35">
+              ACCESS DENIED (HTTP 403): Compliance audit logs are restricted to ADMIN role. Switch via Ctrl+K to inspect.
             </div>
           ) : (
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-white/10 font-mono text-[10px] uppercase tracking-wider text-white/50">
-                  <th className="py-3 px-4">Role</th>
-                  <th className="py-3 px-4">Sanitized Query</th>
-                  <th className="py-3 px-4">Security</th>
-                  <th className="py-3 px-4">Provider</th>
-                  <th className="py-3 px-4 text-right">Latency</th>
-                  <th className="py-3 px-4 text-right">Cost</th>
+                <tr className="border-b border-white/[0.08] font-mono text-[10px] uppercase tracking-wider text-[#8A8D93]">
+                  <th className="py-3.5 px-5">Role</th>
+                  <th className="py-3.5 px-4">Sanitized Query</th>
+                  <th className="py-3.5 px-4">Security</th>
+                  <th className="py-3.5 px-4">Provider</th>
+                  <th className="py-3.5 px-4 text-right">Latency</th>
+                  <th className="py-3.5 px-5 text-right">Cost</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-white/10 font-mono text-[11px]">
+              <tbody className="divide-y divide-white/[0.06] font-mono text-[11px]">
                 {logs.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-8 text-center text-white/45">
+                    <td colSpan={6} className="py-10 text-center text-[#8A8D93]">
                       No audit logs recorded yet.
                     </td>
                   </tr>
                 ) : (
                   logs.map((row) => (
-                    <tr key={row.id} className="hover:bg-white/[0.02]">
-                      <td className="py-3 px-4">
-                        <span className="px-1.5 py-0.5 bg-white/10 text-white">{row.user_role}</span>
+                    <tr key={row.id} className="hover:bg-white/[0.02] transition-colors">
+                      <td className="py-3.5 px-5">
+                        <span className="px-2 py-0.5 rounded-full bg-white/10 text-white text-[10px]">
+                          {row.user_role}
+                        </span>
                       </td>
-                      <td className="py-3 px-4 max-w-xs truncate text-white/85">
+                      <td className="py-3.5 px-4 max-w-xs truncate text-white/85">
                         {row.query_masked}
                       </td>
-                      <td className="py-3 px-4">
+                      <td className="py-3.5 px-4">
                         {row.injection_blocked ? (
-                          <span className="px-1.5 py-0.5 bg-[#2A1416] text-[#FCA5A5] border border-[#EF4444]/40">
+                          <span className="px-2 py-0.5 rounded-full bg-[#2A1416] text-[#FCA5A5] border border-[#EF4444]/40 text-[10px]">
                             INJECTION BLOCKED
                           </span>
                         ) : row.pii_entities_found && row.pii_entities_found.length > 0 ? (
-                          <span className="px-1.5 py-0.5 bg-white text-[#151619] font-semibold">
+                          <span className="px-2 py-0.5 rounded-full bg-white text-[#0B0B0C] font-semibold text-[10px]">
                             PII: {row.pii_entities_found.join(",")}
                           </span>
                         ) : (
-                          <span className="text-white/40">CLEAN</span>
+                          <span className="text-[#8A8D93]">CLEAN</span>
                         )}
                       </td>
-                      <td className="py-3 px-4 text-white/70">
+                      <td className="py-3.5 px-4 text-[#8A8D93]">
                         {row.cache_hit ? (
                           <span className="text-[#C6F432]">redis_semantic_cache</span>
                         ) : (
                           row.llm_provider
                         )}
                       </td>
-                      <td className="py-3 px-4 text-right text-white">
+                      <td className="py-3.5 px-4 text-right text-white">
                         {Math.round(row.latency_ms)}ms
                       </td>
-                      <td className="py-3 px-4 text-right text-white/75">
+                      <td className="py-3.5 px-5 text-right text-[#8A8D93]">
                         ${(row.cost_usd || 0).toFixed(5)}
                       </td>
                     </tr>

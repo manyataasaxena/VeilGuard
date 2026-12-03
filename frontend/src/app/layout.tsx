@@ -1,17 +1,17 @@
 import type { Metadata } from "next";
-import { IBM_Plex_Sans, IBM_Plex_Mono, Instrument_Serif } from "next/font/google";
+import { Plus_Jakarta_Sans, JetBrains_Mono, Instrument_Serif } from "next/font/google";
 import "./globals.css";
 
-const plexSans = IBM_Plex_Sans({
+const jakarta = Plus_Jakarta_Sans({
   subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-plex-sans",
+  weight: ["300", "400", "500", "600", "700"],
+  variable: "--font-jakarta",
 });
 
-const plexMono = IBM_Plex_Mono({
+const jbMono = JetBrains_Mono({
   subsets: ["latin"],
-  weight: ["400", "500", "600"],
-  variable: "--font-plex-mono",
+  weight: ["400", "500"],
+  variable: "--font-jb-mono",
 });
 
 const instrumentSerif = Instrument_Serif({
@@ -34,9 +34,9 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${plexSans.variable} ${plexMono.variable} ${instrumentSerif.variable}`}
+      className={`${jakarta.variable} ${jbMono.variable} ${instrumentSerif.variable}`}
     >
-      <body className="bg-[#151619] text-[#F5F5F2] font-sans antialiased selection:bg-[#C6F432] selection:text-[#151619]">
+      <body className="bg-[#0B0B0C] text-white font-sans antialiased selection:bg-[#C6F432] selection:text-[#0B0B0C]">
         {children}
       </body>
     </html>

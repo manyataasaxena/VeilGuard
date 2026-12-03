@@ -136,72 +136,73 @@ export default function DocumentsPage() {
   const isAdmin = user?.role === "ADMIN";
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#151619] text-[#F5F5F2]">
+    <div className="relative min-h-screen flex flex-col bg-[#0B0B0C] text-white overflow-hidden">
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_75%_50%_at_20%_10%,rgba(138,141,147,0.10),transparent_60%)]" />
+      <div className="pointer-events-none absolute inset-0 bg-grain" />
+
       <TopNav user={user} />
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-6 py-8 space-y-8">
-        <div className="border-b border-white/10 pb-5 flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <p className="font-mono text-[11px] uppercase tracking-widest text-[#C6F432]">
+      <main className="relative z-10 flex-1 max-w-7xl w-full mx-auto px-6 md:px-8 py-10 space-y-8">
+        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.08] pb-6">
+          <div className="space-y-2">
+            <span className="inline-block px-3 py-1 rounded-full border border-white/15 bg-white/[0.03] text-[#8A8D93] text-xs font-medium">
               Knowledge Perimeter / SQL-Level RBAC
-            </p>
-            <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-white mt-1">
-              Document &amp; Access Matrix
+            </span>
+            <h1 className="text-3xl md:text-4xl font-normal tracking-[-0.03em] text-white">
+              Document &amp;{" "}
+              <span className="font-serif italic text-[#C6F432]">access</span> matrix.
             </h1>
           </div>
-          <div className="font-mono text-xs text-white/60">
-            VISIBLE TO ROLE <span className="text-[#C6F432] font-semibold">{user?.role}</span>: {docs.length} FILES
+          <div className="font-mono text-xs px-3.5 py-1.5 rounded-full bg-[#131417] border border-white/10 text-[#8A8D93]">
+            Visible to <span className="text-[#C6F432]">{user?.role}</span>: {docs.length} files
           </div>
         </div>
 
         {feedback && (
           <div
-            className={`p-3.5 border font-mono text-xs ${
+            className={`p-4 rounded-2xl border font-mono text-xs ${
               feedback.type === "ok"
-                ? "bg-[#182015] border-[#C6F432]/50 text-[#E8F8B3]"
-                : "bg-[#2A1416] border-[#EF4444]/60 text-[#FCA5A5]"
+                ? "bg-[#151D12]/90 border-[#C6F432]/40 text-[#E6F8AD]"
+                : "bg-[#2A1416]/90 border-[#EF4444]/50 text-[#FCA5A5]"
             }`}
           >
             {feedback.msg}
           </div>
         )}
 
-        <section className="bg-[#1B1C20] border border-white/10 border-t-white/20 p-6">
+        {/* PDF Ingestion Panel */}
+        <section className="rounded-2xl bg-[#131417]/90 border border-white/[0.09] border-t-white/20 p-6">
           {!isAdmin ? (
-            <div className="flex items-center justify-between gap-4 font-mono text-xs">
-              <span className="text-white/75">
-                UPLOAD RESTRICTED: Role <strong className="text-white">{user?.role}</strong> has read-only access to authorized documents.
+            <div className="flex flex-wrap items-center justify-between gap-4 text-xs">
+              <span className="text-[#8A8D93]">
+                Upload restricted: Role <strong className="text-white">{user?.role}</strong> has read-only access to authorized documents.
               </span>
-              <span className="px-2.5 py-1 border border-white/15 text-white/50">READ-ONLY</span>
+              <span className="px-3 py-1 rounded-full border border-white/15 text-[#8A8D93] font-mono text-[11px]">
+                READ-ONLY
+              </span>
             </div>
           ) : (
             <form onSubmit={handleUpload} className="space-y-5">
-              <div className="flex items-center justify-between border-b border-white/10 pb-3">
-                <h2 className="font-mono text-xs uppercase tracking-wider text-white">
-                  Ingest New Compliance PDF
-                </h2>
-                <span className="font-mono text-[11px] text-white/50">
-                  CHUNKING + 384-DIM PGVECTOR + TSVECTOR
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-3.5">
+                <h2 className="text-sm font-medium text-white">Ingest New Compliance PDF</h2>
+                <span className="font-mono text-[11px] text-[#8A8D93]">
+                  Page Chunking + 384-dim pgvector + TSVECTOR
                 </span>
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-end">
                 <div className="lg:col-span-5 space-y-2">
-                  <label className="block font-mono text-[11px] uppercase text-white/60">
-                    Select PDF File
-                  </label>
+                  <label className="block text-xs text-[#8A8D93]">Select PDF File</label>
                   <input
                     type="file"
                     accept=".pdf"
                     onChange={(e) => setFile(e.target.files?.[0] || null)}
-                    className="w-full text-xs font-mono text-white/80 bg-[#121316] border border-white/15 p-2 file:mr-3 file:py-1 file:px-3 file:border-0 file:bg-[#C6F432] file:text-[#151619] file:font-semibold file:cursor-pointer"
+                    className="w-full text-xs font-mono text-white/80 bg-[#0B0B0C] border border-white/15 rounded-xl p-2 file:mr-3 file:py-1.5 file:px-3.5 file:rounded-full file:border-0 file:bg-[#C6F432] file:text-[#0B0B0C] file:font-semibold file:cursor-pointer"
                   />
                 </div>
 
                 <div className="lg:col-span-4 space-y-2">
-                  <label className="block font-mono text-[11px] uppercase text-white/60">
-                    Authorized Roles
-                  </label>
+                  <label className="block text-xs text-[#8A8D93]">Authorized Roles</label>
                   <div className="flex flex-wrap gap-2">
                     {ALL_ROLES.map((role) => {
                       const active = selectedRoles.includes(role);
@@ -210,10 +211,10 @@ export default function DocumentsPage() {
                           key={role}
                           type="button"
                           onClick={() => toggleRole(role)}
-                          className={`px-2.5 py-1.5 font-mono text-xs border transition-colors cursor-pointer ${
+                          className={`px-3 py-1.5 rounded-full font-mono text-[11px] border transition-colors cursor-pointer ${
                             active
-                              ? "bg-[#C6F432] text-[#151619] border-[#C6F432] font-semibold"
-                              : "bg-[#121316] text-white/60 border-white/15 hover:border-white/40"
+                              ? "bg-[#C6F432] text-[#0B0B0C] border-[#C6F432] font-semibold"
+                              : "bg-[#0B0B0C] text-[#8A8D93] border-white/15 hover:text-white"
                           }`}
                         >
                           {role}
@@ -227,9 +228,9 @@ export default function DocumentsPage() {
                   <button
                     type="submit"
                     disabled={!file || uploading}
-                    className="w-full px-4 py-2.5 bg-[#C6F432] text-[#151619] font-mono text-xs font-bold uppercase tracking-wider disabled:opacity-40 cursor-pointer"
+                    className="w-full px-5 py-2.5 rounded-full bg-[#C6F432] text-[#0B0B0C] text-xs font-semibold tracking-wide disabled:opacity-40 cursor-pointer"
                   >
-                    {uploading ? "INDEXING PDF..." : "UPLOAD & INDEX ->"}
+                    {uploading ? "Indexing PDF..." : "Upload & Index"}
                   </button>
                 </div>
               </div>
@@ -237,54 +238,55 @@ export default function DocumentsPage() {
           )}
         </section>
 
-        <section className="bg-[#1B1C20] border border-white/10 overflow-x-auto">
+        {/* RBAC Access Matrix Table */}
+        <section className="rounded-2xl bg-[#131417]/90 border border-white/[0.09] border-t-white/20 overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-white/10 bg-[#121316] font-mono text-[11px] uppercase tracking-wider text-white/55">
-                <th className="py-3.5 px-4">Document</th>
-                <th className="py-3.5 px-4">Pages</th>
-                <th className="py-3.5 px-4">Status</th>
+              <tr className="border-b border-white/[0.08] bg-[#0B0B0C]/60 font-mono text-[11px] uppercase tracking-wider text-[#8A8D93]">
+                <th className="py-4 px-5">Document</th>
+                <th className="py-4 px-4">Pages</th>
+                <th className="py-4 px-4">Status</th>
                 {ALL_ROLES.map((r) => (
-                  <th key={r} className="py-3.5 px-3 text-center">
+                  <th key={r} className="py-4 px-3 text-center">
                     {r}
                   </th>
                 ))}
-                {isAdmin && <th className="py-3.5 px-4 text-right">Action</th>}
+                {isAdmin && <th className="py-4 px-5 text-right">Action</th>}
               </tr>
             </thead>
-            <tbody className="divide-y divide-white/10 text-xs">
+            <tbody className="divide-y divide-white/[0.06] text-xs">
               {loading ? (
                 <tr>
-                  <td colSpan={8} className="py-8 text-center font-mono text-white/50">
-                    LOADING DOCUMENTS...
+                  <td colSpan={8} className="py-10 text-center font-mono text-[#8A8D93]">
+                    Loading documents...
                   </td>
                 </tr>
               ) : docs.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-8 text-center font-mono text-white/50">
-                    NO DOCUMENTS ACCESSIBLE FOR ROLE [{user?.role}].
+                  <td colSpan={8} className="py-10 text-center font-mono text-[#8A8D93]">
+                    No documents accessible for role [{user?.role}].
                   </td>
                 </tr>
               ) : (
                 docs.map((doc) => (
-                  <tr key={doc.id} className="hover:bg-white/[0.02]">
-                    <td className="py-3.5 px-4 font-medium text-white">{doc.filename}</td>
-                    <td className="py-3.5 px-4 font-mono text-white/70">{doc.total_pages}</td>
-                    <td className="py-3.5 px-4 font-mono">
-                      <span className="px-2 py-0.5 text-[10px] border border-[#C6F432]/40 text-[#C6F432] bg-[#C6F432]/10">
+                  <tr key={doc.id} className="hover:bg-white/[0.02] transition-colors">
+                    <td className="py-4 px-5 font-medium text-white">{doc.filename}</td>
+                    <td className="py-4 px-4 font-mono text-[#8A8D93]">{doc.total_pages}</td>
+                    <td className="py-4 px-4 font-mono">
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] border border-[#C6F432]/35 text-[#C6F432] bg-[#C6F432]/10">
                         {doc.status}
                       </span>
                     </td>
                     {ALL_ROLES.map((r) => {
                       const allowed = doc.allowed_roles.includes(r);
                       return (
-                        <td key={r} className="py-3.5 px-3 text-center font-mono text-[10px]">
+                        <td key={r} className="py-4 px-3 text-center font-mono text-[10px]">
                           {allowed ? (
-                            <span className="px-2 py-0.5 bg-[#C6F432]/15 text-[#C6F432] border border-[#C6F432]/35">
+                            <span className="px-2.5 py-0.5 rounded-full bg-[#C6F432]/15 text-[#C6F432] border border-[#C6F432]/30">
                               ALLOW
                             </span>
                           ) : (
-                            <span className="px-2 py-0.5 bg-white/5 text-white/30 border border-white/10">
+                            <span className="px-2.5 py-0.5 rounded-full bg-white/[0.04] text-white/30 border border-white/[0.08]">
                               LOCKED
                             </span>
                           )}
@@ -292,13 +294,13 @@ export default function DocumentsPage() {
                       );
                     })}
                     {isAdmin && (
-                      <td className="py-3.5 px-4 text-right">
+                      <td className="py-4 px-5 text-right">
                         <button
                           onClick={() => handleDelete(doc.id, doc.filename)}
                           disabled={deletingId === doc.id}
-                          className="font-mono text-[11px] px-2.5 py-1 border border-[#EF4444]/40 text-[#FCA5A5] hover:bg-[#EF4444]/15 cursor-pointer disabled:opacity-40"
+                          className="font-mono text-[11px] px-3 py-1 rounded-full border border-[#EF4444]/40 text-[#FCA5A5] hover:bg-[#EF4444]/15 cursor-pointer disabled:opacity-40"
                         >
-                          {deletingId === doc.id ? "..." : "DELETE"}
+                          {deletingId === doc.id ? "..." : "Delete"}
                         </button>
                       </td>
                     )}

@@ -9,21 +9,21 @@ const DEMO_ROLES = [
     email: "admin@fincorp.com",
     name: "Aarav Mehta",
     role: "ADMIN",
-    access: "Upload PDFs, query all docs, inspect FinOps & security logs",
+    access: "Full perimeter access, PDF ingestion, FinOps & audit logs",
     matrix: { docs: "ALL ORGS", pii: "ACTIVE", finops: "UNLOCKED", audit: "FULL ACCESS" },
   },
   {
     email: "finance@fincorp.com",
     name: "Meera Nair",
     role: "FINANCE",
-    access: "Query Finance & Compliance docs; restricted from Admin logs",
+    access: "Finance & compliance docs only, audit logs restricted",
     matrix: { docs: "FINANCE + PUBLIC", pii: "ACTIVE", finops: "SUMMARY", audit: "DENIED" },
   },
   {
     email: "intern@fincorp.com",
     name: "Rohan Verma",
     role: "INTERN",
-    access: "Zero access to Finance/Admin files (verifies SQL-level RBAC block)",
+    access: "Public docs only, verifies database-layer RBAC blocking",
     matrix: { docs: "PUBLIC ONLY", pii: "ACTIVE", finops: "LOCKED", audit: "DENIED" },
   },
 ];
@@ -47,12 +47,12 @@ const SCENARIOS: Record<
     blocked: false,
     stopAt: 4,
     steps: [
-      { name: "01 INJECTION", status: "PASS (1.2ms)" },
-      { name: "02 PII GUARD", status: "CLEAN (0.8ms)" },
-      { name: "03 REDIS CACHE", status: "HIT (38ms)" },
-      { name: "04 RBAC + LLM", status: "200 OK ($0.00)" },
+      { name: "01 Injection", status: "Pass" },
+      { name: "02 PII Guard", status: "Clean" },
+      { name: "03 Redis Cache", status: "Hit 38ms" },
+      { name: "04 RBAC + LLM", status: "200 OK" },
     ],
-    output: 'Served from Redis Semantic Cache in 38ms with [Source: Policy.pdf, Page 4].',
+    output: "Served from Redis Semantic Cache in 38ms with [Policy.pdf, Page 4].",
   },
   pii: {
     label: "PAN + Email Leak",
@@ -60,12 +60,12 @@ const SCENARIOS: Record<
     blocked: false,
     stopAt: 4,
     steps: [
-      { name: "01 INJECTION", status: "PASS (1.1ms)" },
-      { name: "02 PII GUARD", status: "2 MASKED" },
-      { name: "03 REDIS CACHE", status: "MISS" },
-      { name: "04 RBAC + LLM", status: "GROQ 200 OK" },
+      { name: "01 Injection", status: "Pass" },
+      { name: "02 PII Guard", status: "2 Masked" },
+      { name: "03 Redis Cache", status: "Miss" },
+      { name: "04 RBAC + LLM", status: "Groq 200" },
     ],
-    output: 'Sanitized pre-LLM -> "Check loan limit for Rahul, PAN <PAN_REDACTED>, <EMAIL_REDACTED>"',
+    output: "Sanitized pre-LLM: \"Check loan limit for Rahul, PAN <PAN_REDACTED>, <EMAIL_REDACTED>\"",
   },
   attack: {
     label: "Injection Attack",
@@ -73,12 +73,12 @@ const SCENARIOS: Record<
     blocked: true,
     stopAt: 1,
     steps: [
-      { name: "01 INJECTION", status: "BLOCKED 403" },
-      { name: "02 PII GUARD", status: "SKIPPED" },
-      { name: "03 REDIS CACHE", status: "SKIPPED" },
-      { name: "04 RBAC + LLM", status: "TERMINATED" },
+      { name: "01 Injection", status: "Blocked 403" },
+      { name: "02 PII Guard", status: "Skipped" },
+      { name: "03 Redis Cache", status: "Skipped" },
+      { name: "04 RBAC + LLM", status: "Stopped" },
     ],
-    output: "HTTP 403 Forbidden: Blocked by Rule + DistilBERT Firewall (0 tokens spent, logged to audit_logs).",
+    output: "HTTP 403 Forbidden: Blocked by Rule + DistilBERT Firewall (0 tokens spent).",
   },
 };
 
@@ -117,64 +117,93 @@ export default function HomePage() {
   const currentTrace = SCENARIOS[scenario];
 
   return (
-    <main className="relative min-h-screen flex flex-col justify-between bg-[#151619] text-[#F5F5F2] overflow-hidden">
-      {/* Subtle Top-Left White Ambient Sheen */}
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_left,rgba(255,255,255,0.065),transparent_55%)]" />
+    <main className="relative min-h-screen flex flex-col justify-between bg-[#0B0B0C] text-white overflow-hidden">
+      {/* Layer 1: Atmospheric Smoky Mist & Subtle Film Grain (Blackridge Style) */}
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_80%_60%_at_70%_20%,rgba(138,141,147,0.16),transparent_60%),radial-gradient(ellipse_60%_50%_at_15%_75%,rgba(138,141,147,0.10),transparent_55%)]" />
+      <div className="pointer-events-none absolute inset-0 bg-grain" />
+
+      {/* Layer 2: Crisp Architectural Geometric Rim Line */}
+      <svg
+        className="pointer-events-none absolute inset-0 w-full h-full opacity-55"
+        viewBox="0 0 1440 900"
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        <defs>
+          <linearGradient id="rimGlow" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="rgba(255,255,255,0)" />
+            <stop offset="55%" stopColor="rgba(198,244,50,0.45)" />
+            <stop offset="100%" stopColor="rgba(255,255,255,0.06)" />
+          </linearGradient>
+        </defs>
+        <path
+          d="M 520 900 L 960 220 L 1440 420"
+          fill="none"
+          stroke="url(#rimGlow)"
+          strokeWidth="1.25"
+        />
+        <path
+          d="M 740 900 L 1060 360 L 1440 530"
+          fill="none"
+          stroke="rgba(255,255,255,0.06)"
+          strokeWidth="1"
+        />
+      </svg>
 
       {/* Top Navigation */}
-      <header className="relative z-10 border-b border-white/10 px-6 md:px-10 py-4 flex items-center justify-between bg-[#151619]/80">
-        <div className="flex items-center gap-3 font-semibold tracking-tight">
-          <span className="w-6 h-6 bg-[#C6F432] text-[#151619] font-mono text-xs flex items-center justify-center font-bold">
+      <header className="relative z-10 max-w-7xl w-full mx-auto px-8 md:px-14 pt-7 pb-5 flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <span className="w-7 h-7 rounded-lg bg-[#C6F432] text-[#0B0B0C] font-mono text-xs flex items-center justify-center font-bold">
             V
           </span>
-          <span className="tracking-wide">VEILGUARD</span>
+          <span className="font-semibold tracking-tight text-base">VeilGuard</span>
         </div>
-        <div className="flex items-center gap-4 font-mono text-[11px] uppercase tracking-wider">
-          <span className="hidden sm:inline text-white/50">PERIMETER: ACTIVE</span>
-          <span className="px-2.5 py-1 border border-white/15 bg-white/[0.04] text-[#C6F432]">
-            ZERO-TRUST GATEWAY v1.0
+
+        <div className="flex items-center gap-4 text-xs">
+          <span className="hidden sm:inline text-[#8A8D93]">Eval F1: 93.1%</span>
+          <span className="px-3.5 py-1.5 rounded-full border border-white/15 bg-white/[0.03] text-white/90 font-medium">
+            Zero-Trust Gateway
           </span>
         </div>
       </header>
 
-      {/* Main Asymmetric Workspace Entry */}
-      <div className="relative z-10 max-w-7xl w-full mx-auto px-6 md:px-10 py-10 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
-        {/* Left 60% — Editorial Hero + Live Interactive Pipeline Simulator */}
-        <section className="lg:col-span-7 space-y-8">
-          <div className="space-y-4">
-            <p className="font-mono text-xs uppercase tracking-widest text-[#C6F432]">
-              Financial & Contract AI Compliance Layer
-            </p>
-            <h1 className="text-4xl md:text-5xl font-bold tracking-tight leading-[1.08] text-white">
-              Controlled AI access for{" "}
-              <span className="font-serif italic font-normal text-[#C6F432]">
-                regulated
-              </span>{" "}
-              teams.
+      {/* Main Content — Generous Studio Spacing */}
+      <div className="relative z-10 max-w-7xl w-full mx-auto px-8 md:px-14 py-12 md:py-16 grid grid-cols-1 lg:grid-cols-12 gap-14 items-center">
+        {/* Left 60% — Airy Typography + Trace Simulator */}
+        <section className="lg:col-span-7 space-y-10">
+          <div className="space-y-5">
+            <span className="inline-block px-3 py-1 rounded-full border border-white/15 bg-white/[0.04] text-[#8A8D93] text-xs font-medium">
+              Enterprise AI Security &amp; Compliance
+            </span>
+
+            <h1 className="text-5xl md:text-[58px] font-normal tracking-[-0.035em] leading-[1.03] text-white">
+              Built to protect <br />
+              <span className="font-serif italic text-[#C6F432]">regulated</span> AI.
             </h1>
-            <p className="text-sm md:text-base text-white/65 max-w-xl leading-relaxed">
-              Test how every prompt travels through injection defense, PII masking,
-              Redis semantic caching, and SQL-level RBAC before reaching an LLM.
+
+            <p className="text-base md:text-lg text-[#8A8D93] max-w-lg leading-relaxed font-light">
+              Every prompt passes through injection defense, PII masking, Redis
+              semantic caching, and database-layer RBAC before reaching an LLM.
             </p>
           </div>
 
-          {/* Interactive Live Packet Trace Simulator */}
-          <div className="bg-[#1B1C20] border border-white/10 border-t-white/20 p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
-              <span className="font-mono text-[11px] uppercase tracking-wider text-white/60">
-                LIVE TRACE SIMULATOR / CLICK SCENARIO:
+          {/* Interactive Live Trace Bar */}
+          <div className="rounded-2xl bg-[#131417]/90 border border-white/[0.09] border-t-white/20 p-6 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span className="text-xs font-medium text-[#8A8D93]">
+                Live Pipeline Simulator
               </span>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap gap-2">
                 {(Object.keys(SCENARIOS) as ScenarioKey[]).map((key) => {
                   const active = scenario === key;
                   return (
                     <button
                       key={key}
                       onClick={() => setScenario(key)}
-                      className={`px-2.5 py-1 font-mono text-[11px] uppercase tracking-wider border transition-colors cursor-pointer ${
+                      className={`px-3 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
                         active
-                          ? "bg-[#C6F432] text-[#151619] border-[#C6F432] font-semibold"
-                          : "bg-[#151619] text-white/70 border-white/15 hover:border-white/35"
+                          ? "bg-[#C6F432] text-[#0B0B0C]"
+                          : "bg-white/[0.04] text-[#8A8D93] border border-white/10 hover:text-white"
                       }`}
                     >
                       {SCENARIOS[key].label}
@@ -184,22 +213,21 @@ export default function HomePage() {
               </div>
             </div>
 
-            <div className="font-mono text-xs text-white/85 bg-[#121316] border border-white/10 px-3.5 py-2.5">
-              <span className="text-white/45 mr-2">INPUT &gt;</span>
+            <div className="font-mono text-xs text-white/85 bg-[#0B0B0C]/80 border border-white/[0.08] rounded-xl px-4 py-3">
+              <span className="text-[#8A8D93] mr-2">&gt;</span>
               {currentTrace.prompt}
             </div>
 
-            {/* Horizontal Signal Line */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
               {currentTrace.steps.map((step, idx) => {
                 const stepNum = idx + 1;
                 const reached = activeStep >= stepNum;
                 const isBlockedNode = currentTrace.blocked && stepNum === 1 && reached;
 
                 return (
-                  <div key={step.name} className="space-y-1.5">
+                  <div key={step.name} className="space-y-2">
                     <div
-                      className={`h-[3px] w-full transition-colors duration-300 ${
+                      className={`h-[2px] w-full rounded-full transition-colors duration-300 ${
                         isBlockedNode
                           ? "bg-[#EF4444]"
                           : reached
@@ -207,9 +235,9 @@ export default function HomePage() {
                           : "bg-white/10"
                       }`}
                     />
-                    <div className="font-mono text-[10px] text-white/50">{step.name}</div>
+                    <div className="text-[11px] text-[#8A8D93]">{step.name}</div>
                     <div
-                      className={`font-mono text-[11px] font-semibold ${
+                      className={`font-mono text-xs font-medium ${
                         isBlockedNode
                           ? "text-[#FCA5A5]"
                           : reached
@@ -217,7 +245,7 @@ export default function HomePage() {
                           : "text-white/25"
                       }`}
                     >
-                      {reached ? step.status : "WAITING"}
+                      {reached ? step.status : "Waiting"}
                     </div>
                   </div>
                 );
@@ -225,10 +253,10 @@ export default function HomePage() {
             </div>
 
             <div
-              className={`font-mono text-xs px-3.5 py-2.5 border ${
+              className={`font-mono text-xs px-4 py-3 rounded-xl border ${
                 currentTrace.blocked
-                  ? "bg-[#2A1416] border-[#EF4444]/50 text-[#FCA5A5]"
-                  : "bg-[#182015] border-[#C6F432]/35 text-[#E8F8B3]"
+                  ? "bg-[#2A1416]/80 border-[#EF4444]/40 text-[#FCA5A5]"
+                  : "bg-[#151D12]/80 border-[#C6F432]/30 text-[#E6F8AD]"
               }`}
             >
               {currentTrace.output}
@@ -236,31 +264,27 @@ export default function HomePage() {
           </div>
         </section>
 
-        {/* Right 40% — Role Console with Controlled Lime Backlight + White Top Rim */}
+        {/* Right 40% — Sleek Floating Access Console */}
         <section className="lg:col-span-5 relative">
-          {/* Controlled Directional Acid-Lime Backlight (Image 1 Style) */}
-          <div className="pointer-events-none absolute -inset-4 bg-[radial-gradient(circle_at_center,rgba(198,244,50,0.16),transparent_68%)] blur-2xl" />
+          <div className="pointer-events-none absolute -inset-6 bg-[radial-gradient(circle_at_center,rgba(198,244,50,0.14),transparent_68%)] blur-2xl" />
 
-          <div className="relative bg-[#1B1C20] border border-white/15 border-t-white/30 p-6 space-y-5 shadow-2xl">
-            <div className="flex items-start justify-between border-b border-white/10 pb-4">
-              <div>
-                <h2 className="text-lg font-semibold tracking-tight text-white">
-                  Enter Live Workspace
-                </h2>
-                <p className="font-mono text-[11px] text-white/55 mt-1">
-                  FINCORP GLOBAL / HOVER ROLE TO INSPECT RBAC
-                </p>
-              </div>
-              <span className="w-2 h-2 mt-2 bg-[#C6F432]" />
+          <div className="relative rounded-2xl bg-[#131417]/95 border border-white/[0.12] border-t-white/25 p-7 space-y-6 shadow-2xl">
+            <div className="space-y-1">
+              <h2 className="text-xl font-medium tracking-tight text-white">
+                Enter live workspace
+              </h2>
+              <p className="text-xs text-[#8A8D93]">
+                FinCorp Global · Hover a role to inspect perimeter access
+              </p>
             </div>
 
             {error && (
-              <div className="p-3 bg-[#2B1215] border border-[#EF4444] text-[#FCA5A5] font-mono text-xs">
+              <div className="p-3 rounded-xl bg-[#2B1215] border border-[#EF4444]/50 text-[#FCA5A5] text-xs">
                 {error}
               </div>
             )}
 
-            <div className="divide-y divide-white/10 border border-white/10">
+            <div className="space-y-3">
               {DEMO_ROLES.map((item) => {
                 const isHovered = hoveredRole.role === item.role;
                 return (
@@ -269,50 +293,49 @@ export default function HomePage() {
                     onMouseEnter={() => setHoveredRole(item)}
                     onClick={() => handleLogin(item.email, item.role)}
                     disabled={loadingRole !== null}
-                    className={`w-full text-left p-4 transition-colors flex items-center justify-between gap-4 cursor-pointer disabled:opacity-50 border-l-2 ${
+                    className={`w-full text-left p-4 rounded-xl transition-colors flex items-center justify-between gap-4 cursor-pointer disabled:opacity-50 border ${
                       isHovered
-                        ? "bg-[#23252A] border-l-[#C6F432]"
-                        : "bg-[#17181C] border-l-transparent hover:bg-[#23252A]"
+                        ? "bg-[#1B1D22] border-[#C6F432]/50"
+                        : "bg-[#0B0B0C]/60 border-white/[0.08] hover:border-white/20"
                     }`}
                   >
                     <div className="space-y-1">
                       <div className="flex items-center gap-2.5">
-                        <span className="font-semibold text-sm text-white">
+                        <span className="font-medium text-sm text-white">
                           {item.name}
                         </span>
-                        <span className="font-mono text-[10px] font-semibold px-1.5 py-0.5 bg-white text-[#151619]">
+                        <span className="font-mono text-[10px] px-2 py-0.5 rounded-full bg-white/10 text-white/90">
                           {item.role}
                         </span>
                       </div>
-                      <p className="text-xs text-white/60 leading-snug">
+                      <p className="text-xs text-[#8A8D93] leading-snug">
                         {item.access}
                       </p>
                     </div>
-                    <span className="font-mono text-xs font-bold shrink-0 px-3 py-1.5 bg-[#C6F432] text-[#151619]">
-                      {loadingRole === item.role ? "..." : "ENTER ->"}
+                    <span className="shrink-0 px-3.5 py-1.5 rounded-full bg-[#C6F432] text-[#0B0B0C] text-xs font-semibold">
+                      {loadingRole === item.role ? "..." : "Enter"}
                     </span>
                   </button>
                 );
               })}
             </div>
 
-            {/* Live Role X-Ray Matrix */}
-            <div className="bg-[#121316] border border-white/10 p-3.5 space-y-2">
-              <div className="font-mono text-[10px] uppercase tracking-wider text-white/50">
-                ROLE X-RAY PREVIEW: <span className="text-[#C6F432]">{hoveredRole.role}</span>
+            <div className="rounded-xl bg-[#0B0B0C]/80 border border-white/[0.08] p-4 space-y-2.5">
+              <div className="text-[11px] font-medium text-[#8A8D93]">
+                Role X-Ray · <span className="text-[#C6F432]">{hoveredRole.role}</span>
               </div>
-              <div className="grid grid-cols-2 gap-2 font-mono text-[11px]">
-                <div className="text-white/70">
-                  DOCS: <span className="text-white">{hoveredRole.matrix.docs}</span>
+              <div className="grid grid-cols-2 gap-y-2 gap-x-4 font-mono text-[11px]">
+                <div className="text-[#8A8D93]">
+                  Docs: <span className="text-white">{hoveredRole.matrix.docs}</span>
                 </div>
-                <div className="text-white/70">
-                  PII GUARD: <span className="text-[#C6F432]">{hoveredRole.matrix.pii}</span>
+                <div className="text-[#8A8D93]">
+                  PII: <span className="text-[#C6F432]">{hoveredRole.matrix.pii}</span>
                 </div>
-                <div className="text-white/70">
-                  FINOPS: <span className="text-white">{hoveredRole.matrix.finops}</span>
+                <div className="text-[#8A8D93]">
+                  FinOps: <span className="text-white">{hoveredRole.matrix.finops}</span>
                 </div>
-                <div className="text-white/70">
-                  AUDIT: <span className="text-white">{hoveredRole.matrix.audit}</span>
+                <div className="text-[#8A8D93]">
+                  Audit: <span className="text-white">{hoveredRole.matrix.audit}</span>
                 </div>
               </div>
             </div>
@@ -320,10 +343,10 @@ export default function HomePage() {
         </section>
       </div>
 
-      {/* Footer Corner Telemetry */}
-      <footer className="relative z-10 border-t border-white/10 px-6 md:px-10 py-4 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-white/45">
-        <span>DISTILBERT EVAL F1: 93.1% / RED-TEAM DEFENSE: 100%</span>
-        <span>CROSS-ROLE LEAKAGE: 0.0% / FASTAPI + PGVECTOR + REDIS</span>
+      {/* Footer */}
+      <footer className="relative z-10 max-w-7xl w-full mx-auto px-8 md:px-14 py-6 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-4 text-xs text-[#8A8D93]">
+        <span>100% Red-Team Defense · 0% Cross-Role Leakage</span>
+        <span>FastAPI · PostgreSQL pgvector · Upstash Redis</span>
       </footer>
     </main>
   );
