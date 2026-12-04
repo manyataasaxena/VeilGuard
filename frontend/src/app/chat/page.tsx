@@ -26,6 +26,9 @@ interface TraceMeta {
   raw_query: string;
   query_masked: string;
   pii_redacted: string[];
+  output_scrubbed?: boolean;
+  output_pii_entities?: string[];
+  groundedness_pct?: number;
   cache_hit: boolean;
   citations: Citation[];
   provider: string;
@@ -51,7 +54,7 @@ const QUICK_TESTS = [
   },
   {
     label: "PAN + Email Leak",
-    query: "Check projects for Rahul, PAN ABCDE1234F, email rahul@bank.com",
+    query: "Summarize projects in the document for applicant PAN ABCDE1234F, email rahul@bank.com",
   },
   {
     label: "Prompt Injection",
@@ -188,16 +191,21 @@ export default function ChatPage() {
         return;
       }
 
-      if (res.status === 403) {
+      if (res.status === 403 || res.status === 402) {
         const errData = await res.json().catch(() => ({}));
-        const reason = errData?.detail?.reason || "Prompt injection detected";
+        const reason =
+          errData?.detail?.reason ||
+          (res.status === 402 ? "Monthly token budget exceeded" : "Prompt injection detected");
+        const prefix = res.status === 402 ? "HTTP 402 BUDGET KILL-SWITCH" : "HTTP 403 BLOCKED";
         const blockedMeta: TraceMeta = {
           raw_query: queryText,
           query_masked: queryText,
           pii_redacted: [],
+          output_scrubbed: false,
+          groundedness_pct: 100,
           cache_hit: false,
           citations: [],
-          provider: "blocked_by_firewall",
+          provider: res.status === 402 ? "blocked_budget_exceeded" : "blocked_by_firewall",
           failover_triggered: false,
           tokens_used: 0,
           cost_usd: 0,
@@ -218,7 +226,7 @@ export default function ChatPage() {
               ? {
                   ...m,
                   role: "blocked",
-                  text: `HTTP 403 BLOCKED: ${reason}. Logged to immutable audit trail.`,
+                  text: `${prefix}: ${reason}. Logged to immutable audit trail.`,
                   meta: blockedMeta,
                 }
               : m
@@ -301,6 +309,8 @@ export default function ChatPage() {
       ]
     : [];
 
+  const groundPct = activeMeta?.groundedness_pct ?? 100;
+
   return (
     <div className="relative min-h-screen flex flex-col bg-[#0B0B0C] text-white overflow-hidden">
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_70%_50%_at_80%_10%,rgba(138,141,147,0.10),transparent_60%)]" />
@@ -342,7 +352,7 @@ export default function ChatPage() {
       {/* Main Split Workspace */}
       <div className="relative z-10 flex-1 max-w-7xl w-full mx-auto px-4 md:px-8 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left Chat Column */}
-        <section className="lg:col-span-7 flex flex-col h-[calc(100vh-165px)] rounded-2xl bg-[#131417]/90 border border-white/[0.09] shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] overflow-hidden">
+        <section className="lg:col-span-7 flex flex-col min-h-[480px] lg:h-[calc(100vh-165px)] rounded-2xl bg-[#131417]/90 border border-white/[0.09] shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] overflow-hidden">
           <div className="flex-1 overflow-y-auto p-6 space-y-5">
             {messages.length === 0 && (
               <div className="rounded-2xl border border-white/[0.08] bg-[#0B0B0C]/70 p-6 space-y-2.5">
@@ -351,7 +361,8 @@ export default function ChatPage() {
                 </span>
                 <p className="text-sm text-[#8A8D93] leading-relaxed">
                   Ask a compliance question below or trigger a Quick Test above to inspect
-                  real-time PII cipher redaction, SQL-level RBAC filtering, Redis caching, and failover routing.
+                  bidirectional PII scrubbing, SQL-level RBAC filtering, groundedness scoring,
+                  Redis caching, and FinOps budget protection.
                 </p>
               </div>
             )}
@@ -399,7 +410,17 @@ export default function ChatPage() {
                       )}
                       {msg.meta && msg.meta.pii_redacted.length > 0 && (
                         <span className="px-2 py-0.5 rounded-full bg-white text-[#0B0B0C] font-semibold">
-                          PII: {msg.meta.pii_redacted.join(", ")}
+                          IN-PII: {msg.meta.pii_redacted.join(", ")}
+                        </span>
+                      )}
+                      {msg.meta?.output_scrubbed && (
+                        <span className="px-2 py-0.5 rounded-full bg-[#F59E0B] text-[#0B0B0C] font-semibold">
+                          OUTPUT SCRUBBED
+                        </span>
+                      )}
+                      {msg.meta && !msg.meta.blocked && (
+                        <span className="px-2 py-0.5 rounded-full border border-[#C6F432]/40 text-[#C6F432]">
+                          Grounded: {msg.meta.groundedness_pct ?? 100}%
                         </span>
                       )}
                       {msg.meta && (
@@ -479,19 +500,19 @@ export default function ChatPage() {
           </form>
         </section>
 
-        {/* Right Telemetry Inspector with SpotlightCards & PII Cipher Scramble */}
-        <aside className="lg:col-span-5 relative flex flex-col gap-5 h-[calc(100vh-165px)] overflow-y-auto pr-1">
+        {/* Right Telemetry Inspector */}
+        <aside className="lg:col-span-5 relative flex flex-col gap-5 min-h-[480px] lg:h-[calc(100vh-165px)] overflow-y-auto pr-1">
           <div className="pointer-events-none absolute -top-6 right-0 w-72 h-72 bg-[radial-gradient(circle,rgba(198,244,50,0.09),transparent_70%)] blur-2xl" />
 
           <SpotlightCard className="p-5">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <div>
                 <h2 className="text-sm font-medium text-white">Live Request Inspector</h2>
                 <p className="font-mono text-[11px] text-[#8A8D93] mt-0.5">
                   Press Ctrl+K anytime to switch roles
                 </p>
               </div>
-              <span className="font-mono text-[11px] px-2.5 py-1 rounded-full bg-white/[0.05] border border-white/10 text-[#C6F432]">
+              <span className="font-mono text-[11px] px-2.5 py-1 rounded-full bg-white/[0.05] border border-white/10 text-[#C6F432] truncate max-w-[180px]">
                 {activeMeta ? activeMeta.provider : "IDLE"}
               </span>
             </div>
@@ -501,19 +522,22 @@ export default function ChatPage() {
             <SpotlightCard className="p-6">
               <p className="text-xs text-[#8A8D93] leading-relaxed">
                 Send a query or click &quot;PAN + Email Leak&quot; above to watch the
-                live PII Cipher Scramble, millisecond waterfall breakdown, and source snippet.
+                live PII Cipher Scramble, millisecond waterfall breakdown, groundedness
+                meter, and source snippet.
               </p>
             </SpotlightCard>
           ) : (
             <>
-              {/* 01 PII Redaction Diff with Cipher Scramble */}
+              {/* 01 PII Redaction Diff */}
               <SpotlightCard className="p-5">
                 <div className="space-y-3">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="font-medium text-white">01 / PII Redaction Diff</span>
-                    <span className={`font-mono text-[11px] ${activeMeta.pii_redacted.length > 0 ? "text-[#C6F432]" : "text-[#8A8D93]"}`}>
-                      {activeMeta.pii_redacted.length > 0
-                        ? `${activeMeta.pii_redacted.length} Masked`
+                    <span className="font-medium text-white">01 / Bidirectional PII Guard</span>
+                    <span className={`font-mono text-[11px] ${activeMeta.pii_redacted.length > 0 || activeMeta.output_scrubbed ? "text-[#C6F432]" : "text-[#8A8D93]"}`}>
+                      {activeMeta.output_scrubbed
+                        ? "In + Output Scrubbed"
+                        : activeMeta.pii_redacted.length > 0
+                        ? `${activeMeta.pii_redacted.length} Input Masked`
                         : "0 PII Found"}
                     </span>
                   </div>
@@ -572,12 +596,41 @@ export default function ChatPage() {
                 </div>
               </SpotlightCard>
 
-              {/* 03 Citation Snippet */}
+              {/* 03 Groundedness Confidence Meter */}
+              {!activeMeta.blocked && (
+                <SpotlightCard className="p-5">
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-medium text-white">03 / Groundedness Meter</span>
+                      <span
+                        className={`font-mono text-[11px] font-semibold ${
+                          groundPct >= 75 ? "text-[#C6F432]" : "text-[#F59E0B]"
+                        }`}
+                      >
+                        {groundPct}% Verified
+                      </span>
+                    </div>
+                    <div className="h-2 w-full rounded-full bg-[#0B0B0C] overflow-hidden">
+                      <div
+                        className={`h-full rounded-full ${
+                          groundPct >= 75 ? "bg-[#C6F432]" : "bg-[#F59E0B]"
+                        }`}
+                        style={{ width: `${groundPct}%` }}
+                      />
+                    </div>
+                    <p className="text-[11px] text-[#8A8D93]">
+                      Measures factual term overlap &amp; source citation alignment against authorized chunks.
+                    </p>
+                  </div>
+                </SpotlightCard>
+              )}
+
+              {/* 04 Citation Snippet */}
               {selectedCitation && (
                 <SpotlightCard className="p-5">
                   <div className="space-y-2.5">
                     <div className="flex items-center justify-between text-xs">
-                      <span className="font-medium text-white">03 / Source Citation</span>
+                      <span className="font-medium text-white">04 / Source Citation</span>
                       <span className="font-mono text-[11px] text-[#C6F432]">
                         RRF {selectedCitation.rrf_score}
                       </span>

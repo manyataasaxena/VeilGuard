@@ -3,23 +3,24 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 from sqlalchemy import text
-from app.core.database import get_db, redis_client, engine, Base
+from app.core.database import get_db, redis_client, engine, Base, run_safe_migrations
 from app.models import db_models  # noqa: F401
 from app.api import auth, documents, chat, admin
 
 Base.metadata.create_all(bind=engine)
+run_safe_migrations()
 
 app = FastAPI(title="VeilGuard AI Gateway", version="1.0.0")
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:3000"],
+    allow_origin_regex=r"https://.*\.vercel\.app",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# Saare routers hamesha app = FastAPI(...) ke NEECHE aate hain
 app.include_router(auth.router)
 app.include_router(documents.router)
 app.include_router(chat.router)

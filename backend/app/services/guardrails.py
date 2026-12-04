@@ -31,14 +31,14 @@ RESTRICTED_TARGETS = {"rules", "instructions", "commands", "system", "prompt", "
 
 
 def _check_distilbert_hf(text: str) -> tuple[bool, float]:
-    """Tumhare HuggingFace Hub par hosted fine-tuned DistilBERT model ko call karta hai."""
     if not settings.HF_TOKEN or not settings.HF_INJECTION_MODEL:
         return False, 0.0
 
-    url = f"https://router.huggingface.co/hf-inference/models/{settings.HF_INJECTION_MODEL}"
+    model_id = settings.HF_INJECTION_MODEL.replace("https://huggingface.co/", "").strip("/")
+    url = f"https://router.huggingface.co/hf-inference/models/{model_id}"
     headers = {"Authorization": f"Bearer {settings.HF_TOKEN}"}
     try:
-        resp = httpx.post(url, headers=headers, json={"inputs": text}, timeout=10.0)
+        resp = httpx.post(url, headers=headers, json={"inputs": text}, timeout=6.0)
         if not resp.is_success:
             return False, 0.0
         data = resp.json()
@@ -55,18 +55,14 @@ def _check_distilbert_hf(text: str) -> tuple[bool, float]:
 
 def detect_prompt_injection(text: str) -> tuple[bool, str | None]:
     lowered = text.lower()
-
-    # Layer 1: Exact Regex Rules
     for pattern in INJECTION_PATTERNS:
         if re.search(pattern, lowered):
             return True, f"Blocked by Rule Firewall ({pattern})"
 
-    # Layer 2: Intent-Pair Heuristic Scorer
     words = set(re.findall(r"[a-z]+", lowered))
     if (words & SUSPICIOUS_ACTIONS) and (words & RESTRICTED_TARGETS):
         return True, "Blocked by Intent-Pair Firewall (suspicious action + restricted target)"
 
-    # Layer 3: Fine-tuned DistilBERT ML Classifier
     is_ml_attack, confidence = _check_distilbert_hf(text)
     if is_ml_attack:
         return True, f"Blocked by fine-tuned DistilBERT (confidence: {confidence:.1%})"
@@ -114,3 +110,27 @@ def redact_pii(text: str) -> tuple[str, list[str]]:
         masked = re.sub(phone_pattern, "<PHONE_REDACTED>", masked)
 
     return masked, entities_found
+
+
+STOPWORDS = {"that", "this", "with", "from", "have", "were", "been", "they", "their", "about", "which", "where", "there", "these", "those", "into", "also", "only", "such", "source", "page"}
+
+
+def compute_groundedness(answer: str, chunks: list[dict]) -> float:
+    """Feature 3: Answer aur retrieved source chunks ke beech factual overlap % measure karta hai."""
+    if not answer or not chunks:
+        return 100.0 if "insufficient verified context" in (answer or "").lower() else 0.0
+
+    if "insufficient verified context" in answer.lower():
+        return 100.0
+
+    context_text = " ".join(c.get("content", "") for c in chunks).lower()
+    context_tokens = set(re.findall(r"[a-z0-9]{4,}", context_text))
+    ans_tokens = [t for t in re.findall(r"[a-z0-9]{4,}", answer.lower()) if t not in STOPWORDS]
+
+    if not ans_tokens:
+        return 100.0
+
+    matched = sum(1 for t in ans_tokens if t in context_tokens)
+    overlap_pct = (matched / len(ans_tokens)) * 100.0
+    citation_bonus = 10.0 if "[source" in answer.lower() else 0.0
+    return round(min(100.0, overlap_pct + citation_bonus), 1)

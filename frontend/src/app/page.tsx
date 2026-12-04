@@ -168,7 +168,14 @@ export default function HomePage() {
         </div>
 
         <div className="flex items-center gap-4 text-xs">
-          <span className="hidden sm:inline text-[#8A8D93]">Eval F1: 93.1%</span>
+          <a
+  href="https://huggingface.co/manyata-saxena/veilguard-injection-detector"
+  target="_blank"
+  rel="noopener noreferrer"
+  className="hidden sm:inline text-[#8A8D93] hover:text-[#C6F432] transition-colors"
+>
+  DistilBERT Eval F1: 93.1% -&gt;
+</a>
           <span className="px-3.5 py-1.5 rounded-full border border-white/15 bg-white/[0.03] text-white/90 font-medium">
             Zero-Trust Gateway
           </span>

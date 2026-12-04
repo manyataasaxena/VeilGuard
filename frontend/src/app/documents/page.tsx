@@ -9,6 +9,7 @@ interface DocItem {
   id: string;
   filename: string;
   allowed_roles: string[];
+  pii_risks?: string[];
   total_pages: number;
   status: string;
 }
@@ -95,9 +96,13 @@ export default function DocumentsPage() {
       if (!res.ok) {
         throw new Error(data.detail || "Upload failed");
       }
+      const piiNote =
+        data.pii_risks && data.pii_risks.length > 0
+          ? ` | PII Detected: [${data.pii_risks.join(", ")}]`
+          : " | Clean (0 PII)";
       setFeedback({
         type: "ok",
-        msg: `Indexed "${data.filename}" (${data.total_pages} pages) for [${data.allowed_roles.join(", ")}]`,
+        msg: `Indexed "${data.filename}" (${data.total_pages} pages) for [${data.allowed_roles.join(", ")}]${piiNote}`,
       });
       setFile(null);
       await fetchDocs();
@@ -123,7 +128,7 @@ export default function DocumentsPage() {
         const d = await res.json().catch(() => ({}));
         throw new Error(d.detail || "Delete failed");
       }
-      setFeedback({ type: "ok", msg: `Removed "${filename}" and its vector chunks.` });
+      setFeedback({ type: "ok", msg: `Removed "${filename}" and invalidated org Redis cache.` });
       await fetchDocs();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Delete failed";
@@ -184,9 +189,9 @@ export default function DocumentsPage() {
           ) : (
             <form onSubmit={handleUpload} className="space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-3.5">
-                <h2 className="text-sm font-medium text-white">Ingest New Compliance PDF</h2>
+                <h2 className="text-sm font-medium text-white">Ingest New Compliance PDF (Max 10MB)</h2>
                 <span className="font-mono text-[11px] text-[#8A8D93]">
-                  Page Chunking + 384-dim pgvector + TSVECTOR
+                  PII Risk Scan + 384-dim pgvector + TSVECTOR
                 </span>
               </div>
 
@@ -230,7 +235,7 @@ export default function DocumentsPage() {
                     disabled={!file || uploading}
                     className="w-full px-5 py-2.5 rounded-full bg-[#C6F432] text-[#0B0B0C] text-xs font-semibold tracking-wide disabled:opacity-40 cursor-pointer"
                   >
-                    {uploading ? "Indexing PDF..." : "Upload & Index"}
+                    {uploading ? "Scanning & Indexing..." : "Upload & Index"}
                   </button>
                 </div>
               </div>
@@ -245,6 +250,7 @@ export default function DocumentsPage() {
               <tr className="border-b border-white/[0.08] bg-[#0B0B0C]/60 font-mono text-[11px] uppercase tracking-wider text-[#8A8D93]">
                 <th className="py-4 px-5">Document</th>
                 <th className="py-4 px-4">Pages</th>
+                <th className="py-4 px-4">PII Risk Scan</th>
                 <th className="py-4 px-4">Status</th>
                 {ALL_ROLES.map((r) => (
                   <th key={r} className="py-4 px-3 text-center">
@@ -257,13 +263,13 @@ export default function DocumentsPage() {
             <tbody className="divide-y divide-white/[0.06] text-xs">
               {loading ? (
                 <tr>
-                  <td colSpan={8} className="py-10 text-center font-mono text-[#8A8D93]">
+                  <td colSpan={9} className="py-10 text-center font-mono text-[#8A8D93]">
                     Loading documents...
                   </td>
                 </tr>
               ) : docs.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-10 text-center font-mono text-[#8A8D93]">
+                  <td colSpan={9} className="py-10 text-center font-mono text-[#8A8D93]">
                     No documents accessible for role [{user?.role}].
                   </td>
                 </tr>
@@ -272,6 +278,15 @@ export default function DocumentsPage() {
                   <tr key={doc.id} className="hover:bg-white/[0.02] transition-colors">
                     <td className="py-4 px-5 font-medium text-white">{doc.filename}</td>
                     <td className="py-4 px-4 font-mono text-[#8A8D93]">{doc.total_pages}</td>
+                    <td className="py-4 px-4 font-mono">
+                      {doc.pii_risks && doc.pii_risks.length > 0 ? (
+                        <span className="px-2.5 py-0.5 rounded-full text-[10px] bg-white text-[#0B0B0C] font-semibold">
+                          {doc.pii_risks.join(", ")}
+                        </span>
+                      ) : (
+                        <span className="text-[#8A8D93] text-[10px]">CLEAN</span>
+                      )}
+                    </td>
                     <td className="py-4 px-4 font-mono">
                       <span className="px-2.5 py-0.5 rounded-full text-[10px] border border-[#C6F432]/35 text-[#C6F432] bg-[#C6F432]/10">
                         {doc.status}

@@ -5,6 +5,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.models.db_models import Document, DocumentChunk
+from app.services.guardrails import redact_pii
 
 
 def chunk_text(text: str, chunk_size: int = 700, overlap: int = 120) -> list[str]:
@@ -23,16 +24,15 @@ def chunk_text(text: str, chunk_size: int = 700, overlap: int = 120) -> list[str
 
 
 def get_embeddings_batch(texts: list[str]) -> list[list[float]]:
-    """Gemini embedding API se 384-dim vectors nikalta hai (batch mein, ultra fast)."""
     if not texts:
         return []
-    url = (
-        "https://generativelanguage.googleapis.com/v1beta/models/"
-        f"gemini-embedding-001:batchEmbedContents?key={settings.GEMINI_API_KEY}"
-    )
+    url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:batchEmbedContents"
+    headers = {
+        "x-goog-api-key": settings.GEMINI_API_KEY,
+        "Content-Type": "application/json",
+    }
     all_embeddings: list[list[float]] = []
 
-    # Ek baar mein max 20 chunks bhejte hain taaki payload safe rahe
     for i in range(0, len(texts), 20):
         batch = texts[i : i + 20]
         payload = {
@@ -45,7 +45,7 @@ def get_embeddings_batch(texts: list[str]) -> list[list[float]]:
                 for t in batch
             ]
         }
-        resp = httpx.post(url, json=payload, timeout=30.0)
+        resp = httpx.post(url, headers=headers, json=payload, timeout=30.0)
         resp.raise_for_status()
         data = resp.json()
         for item in data["embeddings"]:
@@ -68,6 +68,7 @@ def ingest_pdf_document(
         uploaded_by=user_id,
         filename=filename,
         allowed_roles=allowed_roles,
+        pii_risks=[],
         status="PROCESSING",
         total_pages=len(reader.pages),
     )
@@ -75,10 +76,14 @@ def ingest_pdf_document(
     db.flush()
 
     page_chunks: list[tuple[int, str]] = []
+    detected_pii_risks: set[str] = set()
+
     for page_idx, page in enumerate(reader.pages, start=1):
         raw_text = page.extract_text() or ""
         for ch in chunk_text(raw_text):
             page_chunks.append((page_idx, ch))
+            _, found = redact_pii(ch)
+            detected_pii_risks.update(found)
 
     if not page_chunks:
         doc.status = "FAILED"
@@ -100,6 +105,7 @@ def ingest_pdf_document(
         )
         db.add(chunk_row)
 
+    doc.pii_risks = sorted(detected_pii_risks)
     doc.status = "READY"
     db.commit()
     db.refresh(doc)

@@ -31,7 +31,7 @@ class User(Base):
     email = Column(String(255), unique=True, nullable=False, index=True)
     full_name = Column(String(120), nullable=False)
     password_hash = Column(String(255), nullable=False)
-    role = Column(String(30), nullable=False, default="INTERN")  # ADMIN, FINANCE, HR, INTERN
+    role = Column(String(30), nullable=False, default="INTERN")
     created_at = Column(DateTime(timezone=True), default=utc_now)
 
 
@@ -43,7 +43,8 @@ class Document(Base):
     uploaded_by = Column(String(36), ForeignKey("users.id"), nullable=False)
     filename = Column(String(255), nullable=False)
     allowed_roles = Column(ARRAY(String), nullable=False, default=lambda: ["ADMIN"])
-    status = Column(String(30), default="PENDING")  # PENDING, PROCESSING, READY, FAILED
+    pii_risks = Column(JSONB, default=list)  # Ingestion-time PII risk classification
+    status = Column(String(30), default="PENDING")
     total_pages = Column(Integer, default=0)
     created_at = Column(DateTime(timezone=True), default=utc_now)
 
@@ -57,8 +58,8 @@ class DocumentChunk(Base):
     allowed_roles = Column(ARRAY(String), nullable=False)
     page_number = Column(Integer, nullable=False)
     content = Column(Text, nullable=False)
-    search_vector = Column(TSVECTOR)      # Keyword (BM25/FTS) search ke liye
-    embedding = Column(Vector(384))       # Vector semantic search ke liye (384 dimensions)
+    search_vector = Column(TSVECTOR)
+    embedding = Column(Vector(384))
     created_at = Column(DateTime(timezone=True), default=utc_now)
 
 
@@ -71,6 +72,8 @@ class AuditLog(Base):
     user_role = Column(String(30), nullable=False)
     query_masked = Column(Text, nullable=False)
     pii_entities_found = Column(JSONB, default=list)
+    output_scrubbed = Column(Boolean, default=False)
+    groundedness_pct = Column(Float, default=100.0)
     injection_blocked = Column(Boolean, default=False)
     cache_hit = Column(Boolean, default=False)
     llm_provider = Column(String(50), default="none")

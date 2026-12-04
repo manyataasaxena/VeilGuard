@@ -11,7 +11,11 @@ interface AnalyticsData {
   cache_hit_rate_pct: number;
   injections_blocked: number;
   pii_redactions: number;
+  output_scrubbed_count: number;
+  avg_groundedness_pct: number;
   total_tokens: number;
+  monthly_token_limit: number;
+  budget_used_pct: number;
   total_cost_usd: number;
   estimated_cost_saved_usd: number;
   avg_llm_latency_ms: number;
@@ -24,6 +28,8 @@ interface AuditRow {
   user_role: string;
   query_masked: string;
   pii_entities_found: string[];
+  output_scrubbed?: boolean;
+  groundedness_pct?: number;
   injection_blocked: boolean;
   cache_hit: boolean;
   llm_provider: string;
@@ -57,6 +63,7 @@ export default function DashboardPage() {
 
   const [auditing, setAuditing] = useState(false);
   const [auditResults, setAuditResults] = useState<AttackResult[]>([]);
+  const [savingBudget, setSavingBudget] = useState(false);
 
   const fetchDashboard = useCallback(async () => {
     const token = getToken();
@@ -92,6 +99,8 @@ export default function DashboardPage() {
         setLogsDenied(false);
         setLogs(await resLogs.json());
       }
+      } catch {
+      console.warn("Backend unreachable at", API_BASE);
     } finally {
       setLoading(false);
     }
@@ -107,6 +116,27 @@ export default function DashboardPage() {
     setUser(saved);
     fetchDashboard();
   }, [router, fetchDashboard]);
+
+  async function updateBudgetLimit(newLimit: number) {
+    const token = getToken();
+    if (!token || savingBudget) return;
+    setSavingBudget(true);
+    try {
+      const res = await fetch(`${API_BASE}/admin/budget`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ monthly_token_limit: newLimit }),
+      });
+      if (res.ok) {
+        await fetchDashboard();
+      }
+    } finally {
+      setSavingBudget(false);
+    }
+  }
 
   async function runLiveSecurityAudit() {
     const token = getToken();
@@ -149,6 +179,8 @@ export default function DashboardPage() {
       "user_role",
       "query_masked",
       "pii_entities",
+      "output_scrubbed",
+      "groundedness_pct",
       "injection_blocked",
       "cache_hit",
       "llm_provider",
@@ -164,6 +196,8 @@ export default function DashboardPage() {
         r.user_role,
         r.query_masked,
         (r.pii_entities_found || []).join("|"),
+        r.output_scrubbed ?? false,
+        r.groundedness_pct ?? 100,
         r.injection_blocked,
         r.cache_hit,
         r.llm_provider,
@@ -191,7 +225,6 @@ export default function DashboardPage() {
   const totalProviderHits = providerEntries.reduce((acc, [, v]) => acc + v, 0) || 1;
   const blockedCount = auditResults.filter((r) => r.blocked).length;
 
-  // Build SVG Latency Sparkline (chronological order of latest 16 requests)
   const chartPoints = [...logs].slice(0, 16).reverse();
   const maxLat = Math.max(...chartPoints.map((p) => p.latency_ms || 1), 100);
   const svgCoords = chartPoints.map((p, idx) => {
@@ -202,6 +235,9 @@ export default function DashboardPage() {
   const polylineStr = svgCoords.map((c) => `${c.x},${c.y}`).join(" ");
   const areaStr =
     svgCoords.length >= 2 ? `14,104 ${polylineStr} ${svgCoords[svgCoords.length - 1].x},104` : "";
+
+  const killSwitchActive = (analytics?.budget_used_pct ?? 0) >= 100;
+  const isAdmin = user?.role === "ADMIN";
 
   return (
     <div className="relative min-h-screen flex flex-col bg-[#0B0B0C] text-white overflow-hidden">
@@ -255,12 +291,12 @@ export default function DashboardPage() {
           </div>
 
           <div className="p-6 space-y-1.5">
-            <div className="text-xs text-[#8A8D93]">Cache vs LLM Latency</div>
+            <div className="text-xs text-[#8A8D93]">Avg Groundedness</div>
             <div className="text-3xl font-semibold font-mono text-[#C6F432]">
-              {analytics ? `${Math.round(analytics.avg_cache_latency_ms)}ms` : "--"}
+              {analytics ? `${analytics.avg_groundedness_pct}%` : "--"}
             </div>
             <div className="font-mono text-[11px] text-[#8A8D93]">
-              Avg LLM: {analytics ? `${Math.round(analytics.avg_llm_latency_ms)}ms` : "--"}
+              Cache {analytics ? `${Math.round(analytics.avg_cache_latency_ms)}ms` : "--"} vs LLM {analytics ? `${Math.round(analytics.avg_llm_latency_ms)}ms` : "--"}
             </div>
           </div>
 
@@ -270,7 +306,7 @@ export default function DashboardPage() {
               {analytics ? analytics.injections_blocked : "--"}
             </div>
             <div className="font-mono text-[11px] text-[#8A8D93]">
-              PII Masked: {analytics ? analytics.pii_redactions : "--"}
+              In-PII: {analytics ? analytics.pii_redactions : "--"} · Out-Scrub: {analytics ? analytics.output_scrubbed_count : "--"}
             </div>
           </div>
 
@@ -285,11 +321,70 @@ export default function DashboardPage() {
           </div>
         </section>
 
+        {/* Feature 2: FinOps Token-Budget Kill-Switch Bar */}
+        <section className="rounded-2xl bg-[#131417]/90 border border-white/[0.09] border-t-white/20 p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <div className="flex items-center gap-2.5">
+                <h2 className="text-sm font-medium text-white">Org Token-Budget Kill-Switch</h2>
+                <span
+                  className={`font-mono text-[10px] px-2.5 py-0.5 rounded-full font-semibold ${
+                    killSwitchActive
+                      ? "bg-[#2A1416] text-[#FCA5A5] border border-[#EF4444]/50"
+                      : "bg-[#C6F432]/15 text-[#C6F432] border border-[#C6F432]/30"
+                  }`}
+                >
+                  {killSwitchActive ? "KILL-SWITCH ACTIVE (HTTP 402)" : "WITHIN QUOTA"}
+                </span>
+              </div>
+              <p className="text-xs text-[#8A8D93]">
+                Blocks uncached paid LLM calls at 100% quota while $0 Redis Semantic Cache hits keep working.
+              </p>
+            </div>
+
+            {isAdmin && (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  onClick={() => updateBudgetLimit(500)}
+                  disabled={savingBudget}
+                  className="font-mono text-[11px] px-3 py-1.5 rounded-full border border-[#EF4444]/40 text-[#FCA5A5] hover:bg-[#EF4444]/15 cursor-pointer disabled:opacity-40"
+                >
+                  Test Kill-Switch (Limit: 500)
+                </button>
+                <button
+                  onClick={() => updateBudgetLimit(500000)}
+                  disabled={savingBudget}
+                  className="font-mono text-[11px] px-3 py-1.5 rounded-full border border-white/15 bg-[#0B0B0C] text-white/80 hover:border-[#C6F432] hover:text-[#C6F432] cursor-pointer disabled:opacity-40"
+                >
+                  Reset (500,000)
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            <div className="h-2.5 w-full rounded-full bg-[#0B0B0C] overflow-hidden border border-white/[0.06]">
+              <div
+                className={`h-full rounded-full transition-all duration-300 ${
+                  killSwitchActive ? "bg-[#EF4444]" : "bg-[#C6F432]"
+                }`}
+                style={{ width: `${Math.min(100, analytics?.budget_used_pct ?? 0)}%` }}
+              />
+            </div>
+            <div className="flex justify-between font-mono text-[11px] text-[#8A8D93]">
+              <span>
+                Used: {analytics ? analytics.total_tokens.toLocaleString() : 0} tokens
+              </span>
+              <span>
+                Limit: {analytics ? analytics.monthly_token_limit.toLocaleString() : 500000} ({analytics?.budget_used_pct ?? 0}%)
+              </span>
+            </div>
+          </div>
+        </section>
+
         {/* Middle Row: SVG Latency Trend + Provider Split + Live Security Audit */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* Left: SVG Latency Trend & Provider Split */}
           <div className="lg:col-span-5 space-y-6">
-            {/* Custom SVG Latency Curve (Northline Style) */}
             <section className="rounded-2xl bg-[#131417]/90 border border-white/[0.09] border-t-white/20 p-5 space-y-3">
               <div className="flex justify-between items-center text-xs">
                 <span className="font-medium text-white">Request Latency Trend</span>
@@ -335,14 +430,13 @@ export default function DashboardPage() {
                   </svg>
                   <div className="flex justify-between font-mono text-[10px] text-[#8A8D93] mt-1">
                     <span>Oldest</span>
-                    <span className="text-[#C6F432]">Green = Cache Hit / White = LLM / Red = Blocked</span>
+                    <span className="text-[#C6F432]">Green = Cache / White = LLM / Red = Blocked</span>
                     <span>Latest</span>
                   </div>
                 </div>
               )}
             </section>
 
-            {/* Provider Routing Split */}
             <section className="rounded-2xl bg-[#131417]/90 border border-white/[0.09] p-5 space-y-4">
               <div className="border-b border-white/[0.08] pb-3 flex justify-between items-center text-xs">
                 <span className="font-medium text-white">Provider Routing Split</span>
@@ -387,7 +481,6 @@ export default function DashboardPage() {
             </section>
           </div>
 
-          {/* Right: Interactive Live 5-Attack Security Audit */}
           <section className="lg:col-span-7 relative rounded-2xl bg-[#131417]/90 border border-white/[0.09] border-t-white/20 p-6 flex flex-col justify-between space-y-5">
             <div className="space-y-4">
               <div className="border-b border-white/[0.08] pb-4 flex flex-wrap items-center justify-between gap-3">
@@ -468,6 +561,7 @@ export default function DashboardPage() {
                   <th className="py-3.5 px-5">Role</th>
                   <th className="py-3.5 px-4">Sanitized Query</th>
                   <th className="py-3.5 px-4">Security</th>
+                  <th className="py-3.5 px-4">Grounded</th>
                   <th className="py-3.5 px-4">Provider</th>
                   <th className="py-3.5 px-4 text-right">Latency</th>
                   <th className="py-3.5 px-5 text-right">Cost</th>
@@ -476,7 +570,7 @@ export default function DashboardPage() {
               <tbody className="divide-y divide-white/[0.06] font-mono text-[11px]">
                 {logs.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-10 text-center text-[#8A8D93]">
+                    <td colSpan={7} className="py-10 text-center text-[#8A8D93]">
                       No audit logs recorded yet.
                     </td>
                   </tr>
@@ -492,17 +586,27 @@ export default function DashboardPage() {
                         {row.query_masked}
                       </td>
                       <td className="py-3.5 px-4">
-                        {row.injection_blocked ? (
-                          <span className="px-2 py-0.5 rounded-full bg-[#2A1416] text-[#FCA5A5] border border-[#EF4444]/40 text-[10px]">
-                            INJECTION BLOCKED
-                          </span>
-                        ) : row.pii_entities_found && row.pii_entities_found.length > 0 ? (
-                          <span className="px-2 py-0.5 rounded-full bg-white text-[#0B0B0C] font-semibold text-[10px]">
-                            PII: {row.pii_entities_found.join(",")}
-                          </span>
-                        ) : (
-                          <span className="text-[#8A8D93]">CLEAN</span>
-                        )}
+                        <div className="flex flex-wrap gap-1">
+                          {row.injection_blocked ? (
+                            <span className="px-2 py-0.5 rounded-full bg-[#2A1416] text-[#FCA5A5] border border-[#EF4444]/40 text-[10px]">
+                              INJECTION BLOCKED
+                            </span>
+                          ) : row.pii_entities_found && row.pii_entities_found.length > 0 ? (
+                            <span className="px-2 py-0.5 rounded-full bg-white text-[#0B0B0C] font-semibold text-[10px]">
+                              IN-PII: {row.pii_entities_found.join(",")}
+                            </span>
+                          ) : (
+                            <span className="text-[#8A8D93]">CLEAN</span>
+                          )}
+                          {row.output_scrubbed && (
+                            <span className="px-2 py-0.5 rounded-full bg-[#F59E0B] text-[#0B0B0C] font-semibold text-[10px]">
+                              OUT-SCRUBBED
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-4 text-[#C6F432]">
+                        {row.injection_blocked ? "--" : `${row.groundedness_pct ?? 100}%`}
                       </td>
                       <td className="py-3.5 px-4 text-[#8A8D93]">
                         {row.cache_hit ? (
