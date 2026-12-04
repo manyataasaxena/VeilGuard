@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import SpotlightCard from "@/components/SpotlightCard";
 import { loginWithDemo } from "@/lib/api";
 
 const DEMO_ROLES = [
@@ -118,34 +119,41 @@ export default function HomePage() {
 
   return (
     <main className="relative min-h-screen flex flex-col justify-between bg-[#0B0B0C] text-white overflow-hidden">
-      {/* Layer 1: Atmospheric Smoky Mist & Subtle Film Grain (Blackridge Style) */}
+      {/* Smoky Mist + Film Grain */}
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_80%_60%_at_70%_20%,rgba(138,141,147,0.16),transparent_60%),radial-gradient(ellipse_60%_50%_at_15%_75%,rgba(138,141,147,0.10),transparent_55%)]" />
       <div className="pointer-events-none absolute inset-0 bg-grain" />
 
-      {/* Layer 2: Crisp Architectural Geometric Rim Line */}
+      {/* Effect 2: Static Architectural Lines + Animated Lime Rim-Beam */}
       <svg
-        className="pointer-events-none absolute inset-0 w-full h-full opacity-55"
+        className="pointer-events-none absolute inset-0 w-full h-full"
         viewBox="0 0 1440 900"
         preserveAspectRatio="none"
         aria-hidden="true"
       >
         <defs>
-          <linearGradient id="rimGlow" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="rgba(255,255,255,0)" />
-            <stop offset="55%" stopColor="rgba(198,244,50,0.45)" />
-            <stop offset="100%" stopColor="rgba(255,255,255,0.06)" />
+          <linearGradient id="pulseBeam" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor="rgba(198,244,50,0)" />
+            <stop offset="50%" stopColor="rgba(198,244,50,0.9)" />
+            <stop offset="100%" stopColor="rgba(255,255,255,0.85)" />
           </linearGradient>
         </defs>
         <path
-          d="M 520 900 L 960 220 L 1440 420"
+          d="M 480 900 L 960 200 L 1440 410"
           fill="none"
-          stroke="url(#rimGlow)"
-          strokeWidth="1.25"
+          stroke="rgba(255,255,255,0.08)"
+          strokeWidth="1"
+        />
+        <path
+          d="M 480 900 L 960 200 L 1440 410"
+          fill="none"
+          stroke="url(#pulseBeam)"
+          strokeWidth="2"
+          className="animate-rim-beam"
         />
         <path
           d="M 740 900 L 1060 360 L 1440 530"
           fill="none"
-          stroke="rgba(255,255,255,0.06)"
+          stroke="rgba(255,255,255,0.05)"
           strokeWidth="1"
         />
       </svg>
@@ -167,12 +175,13 @@ export default function HomePage() {
         </div>
       </header>
 
-      {/* Main Content — Generous Studio Spacing */}
+      {/* Main Content */}
       <div className="relative z-10 max-w-7xl w-full mx-auto px-8 md:px-14 py-12 md:py-16 grid grid-cols-1 lg:grid-cols-12 gap-14 items-center">
-        {/* Left 60% — Airy Typography + Trace Simulator */}
+        {/* Left 60% */}
         <section className="lg:col-span-7 space-y-10">
           <div className="space-y-5">
-            <span className="inline-block px-3 py-1 rounded-full border border-white/15 bg-white/[0.04] text-[#8A8D93] text-xs font-medium">
+            <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-white/15 bg-white/[0.04] text-[#8A8D93] text-xs font-medium">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#C6F432] animate-pulse" />
               Enterprise AI Security &amp; Compliance
             </span>
 
@@ -187,159 +196,163 @@ export default function HomePage() {
             </p>
           </div>
 
-          {/* Interactive Live Trace Bar */}
-          <div className="rounded-2xl bg-[#131417]/90 border border-white/[0.09] border-t-white/20 p-6 space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <span className="text-xs font-medium text-[#8A8D93]">
-                Live Pipeline Simulator
-              </span>
-              <div className="flex flex-wrap gap-2">
-                {(Object.keys(SCENARIOS) as ScenarioKey[]).map((key) => {
-                  const active = scenario === key;
+          {/* Interactive Live Trace Simulator inside SpotlightCard */}
+          <SpotlightCard className="p-6">
+            <div className="space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <span className="text-xs font-medium text-[#8A8D93]">
+                  Live Pipeline Simulator
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  {(Object.keys(SCENARIOS) as ScenarioKey[]).map((key) => {
+                    const active = scenario === key;
+                    return (
+                      <button
+                        key={key}
+                        onClick={() => setScenario(key)}
+                        className={`px-3 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
+                          active
+                            ? "bg-[#C6F432] text-[#0B0B0C]"
+                            : "bg-white/[0.04] text-[#8A8D93] border border-white/10 hover:text-white"
+                        }`}
+                      >
+                        {SCENARIOS[key].label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="font-mono text-xs text-white/85 bg-[#0B0B0C]/85 border border-white/[0.08] rounded-xl px-4 py-3">
+                <span className="text-[#8A8D93] mr-2">&gt;</span>
+                {currentTrace.prompt}
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                {currentTrace.steps.map((step, idx) => {
+                  const stepNum = idx + 1;
+                  const reached = activeStep >= stepNum;
+                  const isBlockedNode = currentTrace.blocked && stepNum === 1 && reached;
+
+                  return (
+                    <div key={step.name} className="space-y-2">
+                      <div
+                        className={`h-[2px] w-full rounded-full transition-colors duration-300 ${
+                          isBlockedNode
+                            ? "bg-[#EF4444]"
+                            : reached
+                            ? "bg-[#C6F432]"
+                            : "bg-white/10"
+                        }`}
+                      />
+                      <div className="text-[11px] text-[#8A8D93]">{step.name}</div>
+                      <div
+                        className={`font-mono text-xs font-medium ${
+                          isBlockedNode
+                            ? "text-[#FCA5A5]"
+                            : reached
+                            ? "text-[#C6F432]"
+                            : "text-white/25"
+                        }`}
+                      >
+                        {reached ? step.status : "Waiting"}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div
+                className={`font-mono text-xs px-4 py-3 rounded-xl border ${
+                  currentTrace.blocked
+                    ? "bg-[#2A1416]/80 border-[#EF4444]/40 text-[#FCA5A5]"
+                    : "bg-[#151D12]/80 border-[#C6F432]/30 text-[#E6F8AD]"
+                }`}
+              >
+                {currentTrace.output}
+              </div>
+            </div>
+          </SpotlightCard>
+        </section>
+
+        {/* Right 40% — Spotlight Role Console */}
+        <section className="lg:col-span-5 relative">
+          <div className="pointer-events-none absolute -inset-6 bg-[radial-gradient(circle_at_center,rgba(198,244,50,0.14),transparent_68%)] blur-2xl" />
+
+          <SpotlightCard className="p-7 shadow-2xl">
+            <div className="space-y-6">
+              <div className="space-y-1">
+                <h2 className="text-xl font-medium tracking-tight text-white">
+                  Enter live workspace
+                </h2>
+                <p className="text-xs text-[#8A8D93]">
+                  FinCorp Global · Hover a role to inspect perimeter access
+                </p>
+              </div>
+
+              {error && (
+                <div className="p-3 rounded-xl bg-[#2B1215] border border-[#EF4444]/50 text-[#FCA5A5] text-xs">
+                  {error}
+                </div>
+              )}
+
+              <div className="space-y-3">
+                {DEMO_ROLES.map((item) => {
+                  const isHovered = hoveredRole.role === item.role;
                   return (
                     <button
-                      key={key}
-                      onClick={() => setScenario(key)}
-                      className={`px-3 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
-                        active
-                          ? "bg-[#C6F432] text-[#0B0B0C]"
-                          : "bg-white/[0.04] text-[#8A8D93] border border-white/10 hover:text-white"
+                      key={item.role}
+                      onMouseEnter={() => setHoveredRole(item)}
+                      onClick={() => handleLogin(item.email, item.role)}
+                      disabled={loadingRole !== null}
+                      className={`w-full text-left p-4 rounded-xl transition-colors flex items-center justify-between gap-4 cursor-pointer disabled:opacity-50 border ${
+                        isHovered
+                          ? "bg-[#1B1D22] border-[#C6F432]/50"
+                          : "bg-[#0B0B0C]/60 border-white/[0.08] hover:border-white/20"
                       }`}
                     >
-                      {SCENARIOS[key].label}
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2.5">
+                          <span className="font-medium text-sm text-white">
+                            {item.name}
+                          </span>
+                          <span className="font-mono text-[10px] px-2 py-0.5 rounded-full bg-white/10 text-white/90">
+                            {item.role}
+                          </span>
+                        </div>
+                        <p className="text-xs text-[#8A8D93] leading-snug">
+                          {item.access}
+                        </p>
+                      </div>
+                      <span className="shrink-0 px-3.5 py-1.5 rounded-full bg-[#C6F432] text-[#0B0B0C] text-xs font-semibold">
+                        {loadingRole === item.role ? "..." : "Enter"}
+                      </span>
                     </button>
                   );
                 })}
               </div>
-            </div>
 
-            <div className="font-mono text-xs text-white/85 bg-[#0B0B0C]/80 border border-white/[0.08] rounded-xl px-4 py-3">
-              <span className="text-[#8A8D93] mr-2">&gt;</span>
-              {currentTrace.prompt}
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-              {currentTrace.steps.map((step, idx) => {
-                const stepNum = idx + 1;
-                const reached = activeStep >= stepNum;
-                const isBlockedNode = currentTrace.blocked && stepNum === 1 && reached;
-
-                return (
-                  <div key={step.name} className="space-y-2">
-                    <div
-                      className={`h-[2px] w-full rounded-full transition-colors duration-300 ${
-                        isBlockedNode
-                          ? "bg-[#EF4444]"
-                          : reached
-                          ? "bg-[#C6F432]"
-                          : "bg-white/10"
-                      }`}
-                    />
-                    <div className="text-[11px] text-[#8A8D93]">{step.name}</div>
-                    <div
-                      className={`font-mono text-xs font-medium ${
-                        isBlockedNode
-                          ? "text-[#FCA5A5]"
-                          : reached
-                          ? "text-[#C6F432]"
-                          : "text-white/25"
-                      }`}
-                    >
-                      {reached ? step.status : "Waiting"}
-                    </div>
+              <div className="rounded-xl bg-[#0B0B0C]/80 border border-white/[0.08] p-4 space-y-2.5">
+                <div className="text-[11px] font-medium text-[#8A8D93]">
+                  Role X-Ray · <span className="text-[#C6F432]">{hoveredRole.role}</span>
+                </div>
+                <div className="grid grid-cols-2 gap-y-2 gap-x-4 font-mono text-[11px]">
+                  <div className="text-[#8A8D93]">
+                    Docs: <span className="text-white">{hoveredRole.matrix.docs}</span>
                   </div>
-                );
-              })}
-            </div>
-
-            <div
-              className={`font-mono text-xs px-4 py-3 rounded-xl border ${
-                currentTrace.blocked
-                  ? "bg-[#2A1416]/80 border-[#EF4444]/40 text-[#FCA5A5]"
-                  : "bg-[#151D12]/80 border-[#C6F432]/30 text-[#E6F8AD]"
-              }`}
-            >
-              {currentTrace.output}
-            </div>
-          </div>
-        </section>
-
-        {/* Right 40% — Sleek Floating Access Console */}
-        <section className="lg:col-span-5 relative">
-          <div className="pointer-events-none absolute -inset-6 bg-[radial-gradient(circle_at_center,rgba(198,244,50,0.14),transparent_68%)] blur-2xl" />
-
-          <div className="relative rounded-2xl bg-[#131417]/95 border border-white/[0.12] border-t-white/25 p-7 space-y-6 shadow-2xl">
-            <div className="space-y-1">
-              <h2 className="text-xl font-medium tracking-tight text-white">
-                Enter live workspace
-              </h2>
-              <p className="text-xs text-[#8A8D93]">
-                FinCorp Global · Hover a role to inspect perimeter access
-              </p>
-            </div>
-
-            {error && (
-              <div className="p-3 rounded-xl bg-[#2B1215] border border-[#EF4444]/50 text-[#FCA5A5] text-xs">
-                {error}
-              </div>
-            )}
-
-            <div className="space-y-3">
-              {DEMO_ROLES.map((item) => {
-                const isHovered = hoveredRole.role === item.role;
-                return (
-                  <button
-                    key={item.role}
-                    onMouseEnter={() => setHoveredRole(item)}
-                    onClick={() => handleLogin(item.email, item.role)}
-                    disabled={loadingRole !== null}
-                    className={`w-full text-left p-4 rounded-xl transition-colors flex items-center justify-between gap-4 cursor-pointer disabled:opacity-50 border ${
-                      isHovered
-                        ? "bg-[#1B1D22] border-[#C6F432]/50"
-                        : "bg-[#0B0B0C]/60 border-white/[0.08] hover:border-white/20"
-                    }`}
-                  >
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2.5">
-                        <span className="font-medium text-sm text-white">
-                          {item.name}
-                        </span>
-                        <span className="font-mono text-[10px] px-2 py-0.5 rounded-full bg-white/10 text-white/90">
-                          {item.role}
-                        </span>
-                      </div>
-                      <p className="text-xs text-[#8A8D93] leading-snug">
-                        {item.access}
-                      </p>
-                    </div>
-                    <span className="shrink-0 px-3.5 py-1.5 rounded-full bg-[#C6F432] text-[#0B0B0C] text-xs font-semibold">
-                      {loadingRole === item.role ? "..." : "Enter"}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="rounded-xl bg-[#0B0B0C]/80 border border-white/[0.08] p-4 space-y-2.5">
-              <div className="text-[11px] font-medium text-[#8A8D93]">
-                Role X-Ray · <span className="text-[#C6F432]">{hoveredRole.role}</span>
-              </div>
-              <div className="grid grid-cols-2 gap-y-2 gap-x-4 font-mono text-[11px]">
-                <div className="text-[#8A8D93]">
-                  Docs: <span className="text-white">{hoveredRole.matrix.docs}</span>
-                </div>
-                <div className="text-[#8A8D93]">
-                  PII: <span className="text-[#C6F432]">{hoveredRole.matrix.pii}</span>
-                </div>
-                <div className="text-[#8A8D93]">
-                  FinOps: <span className="text-white">{hoveredRole.matrix.finops}</span>
-                </div>
-                <div className="text-[#8A8D93]">
-                  Audit: <span className="text-white">{hoveredRole.matrix.audit}</span>
+                  <div className="text-[#8A8D93]">
+                    PII: <span className="text-[#C6F432]">{hoveredRole.matrix.pii}</span>
+                  </div>
+                  <div className="text-[#8A8D93]">
+                    FinOps: <span className="text-white">{hoveredRole.matrix.finops}</span>
+                  </div>
+                  <div className="text-[#8A8D93]">
+                    Audit: <span className="text-white">{hoveredRole.matrix.audit}</span>
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
+          </SpotlightCard>
         </section>
       </div>
 
