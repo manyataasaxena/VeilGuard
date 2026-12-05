@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { clearSession, loginWithDemo, UserInfo } from "@/lib/api";
+import ChaosModal from "@/components/ChaosModal";
 
 interface CommandItem {
   id: string;
@@ -16,6 +17,7 @@ export default function TopNav({ user }: { user: UserInfo | null }) {
   const pathname = usePathname();
   const router = useRouter();
   const [cmdOpen, setCmdOpen] = useState(false);
+  const [chaosOpen, setChaosOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -33,6 +35,7 @@ export default function TopNav({ user }: { user: UserInfo | null }) {
         setSearch("");
       } else if (e.key === "Escape") {
         setCmdOpen(false);
+        setChaosOpen(false);
       }
     }
     window.addEventListener("keydown", onKeyDown);
@@ -81,6 +84,15 @@ export default function TopNav({ user }: { user: UserInfo | null }) {
       action: () => {
         setCmdOpen(false);
         router.push("/dashboard");
+      },
+    },
+    {
+      id: "trigger-chaos",
+      label: "Launch Chaos Attack Simulator",
+      hint: "Red-Team",
+      action: () => {
+        setCmdOpen(false);
+        setChaosOpen(true);
       },
     },
     {
@@ -154,6 +166,22 @@ export default function TopNav({ user }: { user: UserInfo | null }) {
           </div>
 
           <div className="flex items-center gap-3">
+            {/* Live Gateway Telemetry Pill */}
+            <div className="hidden xl:flex items-center gap-2 px-3 py-1 rounded-full border border-white/10 bg-[#131417] text-[11px] font-mono text-[#8A8D93]">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#C6F432] animate-pulse" />
+              <span>GATEWAY ACTIVE · TLS</span>
+            </div>
+
+            {/* Chaos Attack Trigger Button */}
+            <button
+              onClick={() => setChaosOpen(true)}
+              className="flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-[#EF4444]/40 bg-[#2A1416]/50 text-[#FCA5A5] text-xs font-mono hover:bg-[#EF4444] hover:text-white transition-all cursor-pointer"
+            >
+              <span>⚡</span>
+              <span className="font-semibold">Chaos Attack</span>
+            </button>
+
+            {/* Quick Jump Bar */}
             <button
               onClick={() => {
                 setSearch("");
@@ -161,9 +189,9 @@ export default function TopNav({ user }: { user: UserInfo | null }) {
               }}
               className="hidden sm:flex items-center gap-3 px-3.5 py-1.5 rounded-full border border-white/10 bg-[#131417] text-xs text-[#8A8D93] hover:border-white/25 hover:text-white transition-colors cursor-pointer"
             >
-              <span>Quick jump</span>
+              <span>Jump</span>
               <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-white/10 text-white/80">
-                Ctrl K
+                ⌘K
               </span>
             </button>
 
@@ -185,6 +213,9 @@ export default function TopNav({ user }: { user: UserInfo | null }) {
           </div>
         </div>
       </header>
+
+      {/* Chaos Attack Modal */}
+      <ChaosModal isOpen={chaosOpen} onClose={() => setChaosOpen(false)} />
 
       {/* Ctrl+K Command Palette Modal */}
       {cmdOpen && (

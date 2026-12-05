@@ -5,9 +5,14 @@ import { useState, ReactNode } from "react";
 interface SpotlightCardProps {
   children: ReactNode;
   className?: string;
+  beam?: boolean;
 }
 
-export default function SpotlightCard({ children, className = "" }: SpotlightCardProps) {
+export default function SpotlightCard({
+  children,
+  className = "",
+  beam = false,
+}: SpotlightCardProps) {
   const [pos, setPos] = useState({ x: 0, y: 0 });
   const [hovered, setHovered] = useState(false);
 
@@ -26,7 +31,27 @@ export default function SpotlightCard({ children, className = "" }: SpotlightCar
       onMouseLeave={() => setHovered(false)}
       className={`relative shrink-0 rounded-2xl bg-[#131417]/95 border border-white/[0.1] shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] overflow-hidden ${className}`}
     >
-      {/* 1. Cursor-tracking glowing 1px border ring */}
+      {/* Magic UI Style Orbiting 1px Border Beam */}
+      {beam && (
+        <div
+          className="pointer-events-none absolute inset-0 rounded-2xl p-[1px]"
+          style={{
+            WebkitMask: "linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)",
+            WebkitMaskComposite: "xor",
+            maskComposite: "exclude",
+          }}
+        >
+          <div
+            className="absolute top-1/2 left-1/2 w-[180%] aspect-square animate-border-orbit"
+            style={{
+              background:
+                "conic-gradient(from 0deg, transparent 0deg 305deg, rgba(198,244,50,0.85) 340deg, rgba(255,255,255,0.95) 360deg)",
+            }}
+          />
+        </div>
+      )}
+
+      {/* Cursor-tracking glowing 1px border ring */}
       <div
         className="pointer-events-none absolute inset-0 rounded-2xl transition-opacity duration-300"
         style={{
@@ -39,7 +64,7 @@ export default function SpotlightCard({ children, className = "" }: SpotlightCar
         }}
       />
 
-      {/* 2. Ultra-subtle surface sheen */}
+      {/* Ultra-subtle surface sheen */}
       <div
         className="pointer-events-none absolute inset-0 transition-opacity duration-300"
         style={{

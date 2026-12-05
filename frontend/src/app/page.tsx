@@ -83,10 +83,21 @@ const SCENARIOS: Record<
   },
 };
 
+const ARCH_NODES = [
+  { id: "client", title: "Client + JWT", x: 14, y: 76, w: 94, h: 46, detail: "Next.js 16 + Stateless HS256 JWT + Token-Bucket Rate Limiter (15 burst)" },
+  { id: "distilbert", title: "DistilBERT", x: 156, y: 22, w: 120, h: 46, detail: "3-Layer Injection Firewall: Regex + Intent-Pair + Fine-Tuned DistilBERT (93.1% Acc)" },
+  { id: "pii", title: "PII Guard", x: 156, y: 132, w: 120, h: 46, detail: "Bidirectional DLP: Masks PAN, Aadhaar, Luhn Credit Cards, Email & Secrets pre/post-LLM" },
+  { id: "redis", title: "Redis Cache", x: 326, y: 76, w: 118, h: 46, detail: "O(1) Versioned Semantic Cache (SHA-256 + N-Gram Cosine) — 28.6x speedup at $0" },
+  { id: "pgvector", title: "pgvector RBAC", x: 486, y: 22, w: 120, h: 46, detail: "PostgreSQL Vector + TSVECTOR Hybrid RRF strictly filtered by allowed_roles" },
+  { id: "llm", title: "Groq / Gemini", x: 486, y: 132, w: 120, h: 46, detail: "Circuit-Breaker LLM Router with HTTP 402 Budget Kill-Switch & Graceful Degradation" },
+];
+
 export default function HomePage() {
   const router = useRouter();
   const [loadingRole, setLoadingRole] = useState<string | null>(null);
   const [hoveredRole, setHoveredRole] = useState(DEMO_ROLES[0]);
+  const [leftTab, setLeftTab] = useState<"trace" | "arch">("trace");
+  const [activeNode, setActiveNode] = useState(ARCH_NODES[1]);
   const [scenario, setScenario] = useState<ScenarioKey>("pii");
   const [activeStep, setActiveStep] = useState<number>(4);
   const [error, setError] = useState("");
@@ -123,7 +134,7 @@ export default function HomePage() {
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_80%_60%_at_70%_20%,rgba(138,141,147,0.16),transparent_60%),radial-gradient(ellipse_60%_50%_at_15%_75%,rgba(138,141,147,0.10),transparent_55%)]" />
       <div className="pointer-events-none absolute inset-0 bg-grain" />
 
-      {/* Effect 2: Static Architectural Lines + Animated Lime Rim-Beam */}
+      {/* Architectural Lines + Animated Rim-Beam */}
       <svg
         className="pointer-events-none absolute inset-0 w-full h-full"
         viewBox="0 0 1440 900"
@@ -169,13 +180,13 @@ export default function HomePage() {
 
         <div className="flex items-center gap-4 text-xs">
           <a
-  href="https://huggingface.co/manyata-saxena/veilguard-injection-detector"
-  target="_blank"
-  rel="noopener noreferrer"
-  className="hidden sm:inline text-[#8A8D93] hover:text-[#C6F432] transition-colors"
->
-  DistilBERT Eval F1: 93.1% -&gt;
-</a>
+            href="https://huggingface.co/manyata-saxena/veilguard-injection-detector"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="hidden sm:inline text-[#8A8D93] hover:text-[#C6F432] transition-colors"
+          >
+            DistilBERT Eval F1: 93.1% -&gt;
+          </a>
           <span className="px-3.5 py-1.5 rounded-full border border-white/15 bg-white/[0.03] text-white/90 font-medium">
             Zero-Trust Gateway
           </span>
@@ -183,9 +194,9 @@ export default function HomePage() {
       </header>
 
       {/* Main Content */}
-      <div className="relative z-10 max-w-7xl w-full mx-auto px-8 md:px-14 py-12 md:py-16 grid grid-cols-1 lg:grid-cols-12 gap-14 items-center">
+      <div className="relative z-10 max-w-7xl w-full mx-auto px-8 md:px-14 py-10 md:py-14 grid grid-cols-1 lg:grid-cols-12 gap-14 items-center">
         {/* Left 60% */}
-        <section className="lg:col-span-7 space-y-10">
+        <section className="lg:col-span-7 space-y-8 animate-blur-in">
           <div className="space-y-5">
             <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-white/15 bg-white/[0.04] text-[#8A8D93] text-xs font-medium">
               <span className="w-1.5 h-1.5 rounded-full bg-[#C6F432] animate-pulse" />
@@ -198,95 +209,196 @@ export default function HomePage() {
             </h1>
 
             <p className="text-base md:text-lg text-[#8A8D93] max-w-lg leading-relaxed font-light">
-              Every prompt passes through injection defense, PII masking, Redis
-              semantic caching, and database-layer RBAC before reaching an LLM.
+              Every prompt passes through injection defense, bidirectional PII masking,
+              Redis semantic caching, and database-layer RBAC before reaching an LLM.
             </p>
           </div>
 
-          {/* Interactive Live Trace Simulator inside SpotlightCard */}
+          {/* Mode Toggle: Live Trace Simulator vs Animated Architecture Map */}
           <SpotlightCard className="p-6">
             <div className="space-y-5">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <span className="text-xs font-medium text-[#8A8D93]">
-                  Live Pipeline Simulator
-                </span>
-                <div className="flex flex-wrap gap-2">
-                  {(Object.keys(SCENARIOS) as ScenarioKey[]).map((key) => {
-                    const active = scenario === key;
-                    return (
-                      <button
-                        key={key}
-                        onClick={() => setScenario(key)}
-                        className={`px-3 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
-                          active
-                            ? "bg-[#C6F432] text-[#0B0B0C]"
-                            : "bg-white/[0.04] text-[#8A8D93] border border-white/10 hover:text-white"
-                        }`}
-                      >
-                        {SCENARIOS[key].label}
-                      </button>
-                    );
-                  })}
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-3.5">
+                <div className="flex items-center gap-1.5 bg-[#0B0B0C] p-1 rounded-full border border-white/10">
+                  <button
+                    onClick={() => setLeftTab("trace")}
+                    className={`px-3 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
+                      leftTab === "trace"
+                        ? "bg-[#C6F432] text-[#0B0B0C]"
+                        : "text-[#8A8D93] hover:text-white"
+                    }`}
+                  >
+                    Live Trace
+                  </button>
+                  <button
+                    onClick={() => setLeftTab("arch")}
+                    className={`px-3 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
+                      leftTab === "arch"
+                        ? "bg-[#C6F432] text-[#0B0B0C]"
+                        : "text-[#8A8D93] hover:text-white"
+                    }`}
+                  >
+                    Architecture Beams
+                  </button>
                 </div>
+
+                {leftTab === "trace" ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {(Object.keys(SCENARIOS) as ScenarioKey[]).map((key) => {
+                      const active = scenario === key;
+                      return (
+                        <button
+                          key={key}
+                          onClick={() => setScenario(key)}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
+                            active
+                              ? "bg-white text-[#0B0B0C]"
+                              : "bg-white/[0.04] text-[#8A8D93] border border-white/10 hover:text-white"
+                          }`}
+                        >
+                          {SCENARIOS[key].label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <span className="font-mono text-[11px] text-[#8A8D93]">
+                    Hover any node to inspect
+                  </span>
+                )}
               </div>
 
-              <div className="font-mono text-xs text-white/85 bg-[#0B0B0C]/85 border border-white/[0.08] rounded-xl px-4 py-3">
-                <span className="text-[#8A8D93] mr-2">&gt;</span>
-                {currentTrace.prompt}
-              </div>
+              {leftTab === "trace" ? (
+                <>
+                  <div className="font-mono text-xs text-white/85 bg-[#0B0B0C]/85 border border-white/[0.08] rounded-xl px-4 py-3">
+                    <span className="text-[#8A8D93] mr-2">&gt;</span>
+                    {currentTrace.prompt}
+                  </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                {currentTrace.steps.map((step, idx) => {
-                  const stepNum = idx + 1;
-                  const reached = activeStep >= stepNum;
-                  const isBlockedNode = currentTrace.blocked && stepNum === 1 && reached;
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                    {currentTrace.steps.map((step, idx) => {
+                      const stepNum = idx + 1;
+                      const reached = activeStep >= stepNum;
+                      const isBlockedNode = currentTrace.blocked && stepNum === 1 && reached;
 
-                  return (
-                    <div key={step.name} className="space-y-2">
-                      <div
-                        className={`h-[2px] w-full rounded-full transition-colors duration-300 ${
-                          isBlockedNode
-                            ? "bg-[#EF4444]"
-                            : reached
-                            ? "bg-[#C6F432]"
-                            : "bg-white/10"
-                        }`}
-                      />
-                      <div className="text-[11px] text-[#8A8D93]">{step.name}</div>
-                      <div
-                        className={`font-mono text-xs font-medium ${
-                          isBlockedNode
-                            ? "text-[#FCA5A5]"
-                            : reached
-                            ? "text-[#C6F432]"
-                            : "text-white/25"
-                        }`}
-                      >
-                        {reached ? step.status : "Waiting"}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+                      return (
+                        <div key={step.name} className="space-y-2">
+                          <div
+                            className={`h-[2px] w-full rounded-full transition-colors duration-300 ${
+                              isBlockedNode
+                                ? "bg-[#EF4444]"
+                                : reached
+                                ? "bg-[#C6F432]"
+                                : "bg-white/10"
+                            }`}
+                          />
+                          <div className="text-[11px] text-[#8A8D93]">{step.name}</div>
+                          <div
+                            className={`font-mono text-xs font-medium ${
+                              isBlockedNode
+                                ? "text-[#FCA5A5]"
+                                : reached
+                                ? "text-[#C6F432]"
+                                : "text-white/25"
+                            }`}
+                          >
+                            {reached ? step.status : "Waiting"}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
 
-              <div
-                className={`font-mono text-xs px-4 py-3 rounded-xl border ${
-                  currentTrace.blocked
-                    ? "bg-[#2A1416]/80 border-[#EF4444]/40 text-[#FCA5A5]"
-                    : "bg-[#151D12]/80 border-[#C6F432]/30 text-[#E6F8AD]"
-                }`}
-              >
-                {currentTrace.output}
-              </div>
+                  <div
+                    className={`font-mono text-xs px-4 py-3 rounded-xl border ${
+                      currentTrace.blocked
+                        ? "bg-[#2A1416]/80 border-[#EF4444]/40 text-[#FCA5A5]"
+                        : "bg-[#151D12]/80 border-[#C6F432]/30 text-[#E6F8AD]"
+                    }`}
+                  >
+                    {currentTrace.output}
+                  </div>
+                </>
+              ) : (
+                <div className="space-y-3">
+                  {/* Magic UI Style Animated Fiber-Optic Architecture Diagram */}
+                  <div className="bg-[#0B0B0C]/90 border border-white/[0.08] rounded-xl p-3">
+                    <svg viewBox="0 0 620 200" className="w-full h-44">
+                      {/* Base dim fiber lines */}
+                      {[
+                        "M 108 99 C 132 99, 132 45, 156 45",
+                        "M 108 99 C 132 99, 132 155, 156 155",
+                        "M 276 45 C 301 45, 301 99, 326 99",
+                        "M 276 155 C 301 155, 301 99, 326 99",
+                        "M 444 99 C 465 99, 465 45, 486 45",
+                        "M 444 99 C 465 99, 465 155, 486 155",
+                        "M 546 68 L 546 132",
+                      ].map((d, i) => (
+                        <g key={i}>
+                          <path d={d} fill="none" stroke="rgba(255,255,255,0.10)" strokeWidth="1.5" />
+                          <path
+                            d={d}
+                            fill="none"
+                            stroke="#C6F432"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            className="animate-packet-flow"
+                            style={{ animationDelay: `${i * 0.25}s` }}
+                          />
+                        </g>
+                      ))}
+
+                      {/* Interactive Nodes */}
+                      {ARCH_NODES.map((node) => {
+                        const isSelected = activeNode.id === node.id;
+                        return (
+                          <g
+                            key={node.id}
+                            onMouseEnter={() => setActiveNode(node)}
+                            onClick={() => setActiveNode(node)}
+                            className="cursor-pointer"
+                          >
+                            <rect
+                              x={node.x}
+                              y={node.y}
+                              width={node.w}
+                              height={node.h}
+                              rx="10"
+                              fill={isSelected ? "#1D2417" : "#131417"}
+                              stroke={isSelected ? "#C6F432" : "rgba(255,255,255,0.18)"}
+                              strokeWidth={isSelected ? "1.5" : "1"}
+                            />
+                            <text
+                              x={node.x + node.w / 2}
+                              y={node.y + node.h / 2 + 4}
+                              textAnchor="middle"
+                              fill={isSelected ? "#C6F432" : "#FFFFFF"}
+                              fontSize="11"
+                              fontFamily="monospace"
+                              fontWeight="600"
+                            >
+                              {node.title}
+                            </text>
+                          </g>
+                        );
+                      })}
+                    </svg>
+                  </div>
+
+                  <div className="font-mono text-xs px-4 py-3 rounded-xl bg-[#151D12]/70 border border-[#C6F432]/30 text-[#E6F8AD]">
+                    <span className="text-[#C6F432] font-semibold mr-2">[{activeNode.title}]</span>
+                    {activeNode.detail}
+                  </div>
+                </div>
+              )}
             </div>
           </SpotlightCard>
         </section>
 
-        {/* Right 40% — Spotlight Role Console */}
-        <section className="lg:col-span-5 relative">
+        {/* Right 40% — Orbiting Border Beam Role Console */}
+        <section className="lg:col-span-5 relative animate-blur-in">
           <div className="pointer-events-none absolute -inset-6 bg-[radial-gradient(circle_at_center,rgba(198,244,50,0.14),transparent_68%)] blur-2xl" />
 
-          <SpotlightCard className="p-7 shadow-2xl">
+          <SpotlightCard beam className="p-7 shadow-2xl">
             <div className="space-y-6">
               <div className="space-y-1">
                 <h2 className="text-xl font-medium tracking-tight text-white">

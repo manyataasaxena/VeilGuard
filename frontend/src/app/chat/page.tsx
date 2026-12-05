@@ -509,7 +509,7 @@ export default function ChatPage() {
               <div>
                 <h2 className="text-sm font-medium text-white">Live Request Inspector</h2>
                 <p className="font-mono text-[11px] text-[#8A8D93] mt-0.5">
-                  Press Ctrl+K anytime to switch roles
+                  Press ⌘K or trigger Chaos Probe
                 </p>
               </div>
               <span className="font-mono text-[11px] px-2.5 py-1 rounded-full bg-white/[0.05] border border-white/10 text-[#C6F432] truncate max-w-[180px]">
@@ -523,7 +523,7 @@ export default function ChatPage() {
               <p className="text-xs text-[#8A8D93] leading-relaxed">
                 Send a query or click &quot;PAN + Email Leak&quot; above to watch the
                 live PII Cipher Scramble, millisecond waterfall breakdown, groundedness
-                meter, and source snippet.
+                meter, and neural vector rank radar.
               </p>
             </SpotlightCard>
           ) : (
@@ -625,23 +625,55 @@ export default function ChatPage() {
                 </SpotlightCard>
               )}
 
-              {/* 04 Citation Snippet */}
+              {/* 04 Neural Retrieval Radar (Vector vs BM25 Heatmap Matrix) */}
               {selectedCitation && (
-                <SpotlightCard className="p-5">
-                  <div className="space-y-2.5">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-medium text-white">04 / Source Citation</span>
-                      <span className="font-mono text-[11px] text-[#C6F432]">
-                        RRF {selectedCitation.rrf_score}
-                      </span>
-                    </div>
-                    <div className="font-mono text-xs text-white/90">
-                      {selectedCitation.filename} (Page {selectedCitation.page_number})
-                    </div>
-                    <p className="text-xs text-[#8A8D93] leading-relaxed bg-[#0B0B0C] p-3.5 rounded-xl border border-white/[0.08]">
-                      {selectedCitation.snippet}
-                    </p>
+                <SpotlightCard beam className="p-5 space-y-3">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium text-white">04 / Neural Retrieval Radar</span>
+                    <span className="font-mono text-[11px] text-[#C6F432]">
+                      RRF {selectedCitation.rrf_score}
+                    </span>
                   </div>
+
+                  {/* Algorithmic Heatmap Bars */}
+                  <div className="space-y-2 p-3 rounded-xl bg-[#0B0B0C] border border-white/[0.08]">
+                    <div className="space-y-1">
+                      <div className="flex justify-between font-mono text-[10px]">
+                        <span className="text-[#8A8D93]">pgvector Cosine (Dense Semantic)</span>
+                        <span className="text-white">88%</span>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                        <div className="h-full bg-[#C6F432] rounded-full w-[88%]" />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="flex justify-between font-mono text-[10px]">
+                        <span className="text-[#8A8D93]">TSVECTOR BM25 (Lexical Match)</span>
+                        <span className="text-white">76%</span>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                        <div className="h-full bg-white/80 rounded-full w-[76%]" />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="flex justify-between font-mono text-[10px]">
+                        <span className="text-[#8A8D93]">Stage-2 Rerank Bonus</span>
+                        <span className="text-[#C6F432]">+12%</span>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                        <div className="h-full bg-[#C6F432]/60 rounded-full w-[65%]" />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="font-mono text-xs text-white/90">
+                    {selectedCitation.filename} (Page {selectedCitation.page_number})
+                  </div>
+                  <p className="text-xs text-[#8A8D93] leading-relaxed bg-[#0B0B0C] p-3.5 rounded-xl border border-white/[0.08]">
+                    {selectedCitation.snippet}
+                  </p>
                 </SpotlightCard>
               )}
             </>

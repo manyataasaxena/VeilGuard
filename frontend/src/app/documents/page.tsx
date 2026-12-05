@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import TopNav from "@/components/TopNav";
+import SpotlightCard from "@/components/SpotlightCard";
 import { API_BASE, clearSession, getSavedUser, getToken, UserInfo } from "@/lib/api";
 
 interface DocItem {
@@ -147,7 +148,7 @@ export default function DocumentsPage() {
 
       <TopNav user={user} />
 
-      <main className="relative z-10 flex-1 max-w-7xl w-full mx-auto px-6 md:px-8 py-10 space-y-8">
+      <main className="relative z-10 flex-1 max-w-7xl w-full mx-auto px-6 md:px-8 py-10 space-y-8 animate-blur-in">
         <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.08] pb-6">
           <div className="space-y-2">
             <span className="inline-block px-3 py-1 rounded-full border border-white/15 bg-white/[0.03] text-[#8A8D93] text-xs font-medium">
@@ -176,7 +177,7 @@ export default function DocumentsPage() {
         )}
 
         {/* PDF Ingestion Panel */}
-        <section className="rounded-2xl bg-[#131417]/90 border border-white/[0.09] border-t-white/20 p-6">
+        <SpotlightCard className="p-6">
           {!isAdmin ? (
             <div className="flex flex-wrap items-center justify-between gap-4 text-xs">
               <span className="text-[#8A8D93]">
@@ -241,90 +242,92 @@ export default function DocumentsPage() {
               </div>
             </form>
           )}
-        </section>
+        </SpotlightCard>
 
         {/* RBAC Access Matrix Table */}
-        <section className="rounded-2xl bg-[#131417]/90 border border-white/[0.09] border-t-white/20 overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-white/[0.08] bg-[#0B0B0C]/60 font-mono text-[11px] uppercase tracking-wider text-[#8A8D93]">
-                <th className="py-4 px-5">Document</th>
-                <th className="py-4 px-4">Pages</th>
-                <th className="py-4 px-4">PII Risk Scan</th>
-                <th className="py-4 px-4">Status</th>
-                {ALL_ROLES.map((r) => (
-                  <th key={r} className="py-4 px-3 text-center">
-                    {r}
-                  </th>
-                ))}
-                {isAdmin && <th className="py-4 px-5 text-right">Action</th>}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-white/[0.06] text-xs">
-              {loading ? (
-                <tr>
-                  <td colSpan={9} className="py-10 text-center font-mono text-[#8A8D93]">
-                    Loading documents...
-                  </td>
+        <SpotlightCard>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-white/[0.08] bg-[#0B0B0C]/60 font-mono text-[11px] uppercase tracking-wider text-[#8A8D93]">
+                  <th className="py-4 px-5">Document</th>
+                  <th className="py-4 px-4">Pages</th>
+                  <th className="py-4 px-4">PII Risk Scan</th>
+                  <th className="py-4 px-4">Status</th>
+                  {ALL_ROLES.map((r) => (
+                    <th key={r} className="py-4 px-3 text-center">
+                      {r}
+                    </th>
+                  ))}
+                  {isAdmin && <th className="py-4 px-5 text-right">Action</th>}
                 </tr>
-              ) : docs.length === 0 ? (
-                <tr>
-                  <td colSpan={9} className="py-10 text-center font-mono text-[#8A8D93]">
-                    No documents accessible for role [{user?.role}].
-                  </td>
-                </tr>
-              ) : (
-                docs.map((doc) => (
-                  <tr key={doc.id} className="hover:bg-white/[0.02] transition-colors">
-                    <td className="py-4 px-5 font-medium text-white">{doc.filename}</td>
-                    <td className="py-4 px-4 font-mono text-[#8A8D93]">{doc.total_pages}</td>
-                    <td className="py-4 px-4 font-mono">
-                      {doc.pii_risks && doc.pii_risks.length > 0 ? (
-                        <span className="px-2.5 py-0.5 rounded-full text-[10px] bg-white text-[#0B0B0C] font-semibold">
-                          {doc.pii_risks.join(", ")}
-                        </span>
-                      ) : (
-                        <span className="text-[#8A8D93] text-[10px]">CLEAN</span>
-                      )}
+              </thead>
+              <tbody className="divide-y divide-white/[0.06] text-xs">
+                {loading ? (
+                  <tr>
+                    <td colSpan={9} className="py-10 text-center font-mono text-[#8A8D93]">
+                      Loading documents...
                     </td>
-                    <td className="py-4 px-4 font-mono">
-                      <span className="px-2.5 py-0.5 rounded-full text-[10px] border border-[#C6F432]/35 text-[#C6F432] bg-[#C6F432]/10">
-                        {doc.status}
-                      </span>
-                    </td>
-                    {ALL_ROLES.map((r) => {
-                      const allowed = doc.allowed_roles.includes(r);
-                      return (
-                        <td key={r} className="py-4 px-3 text-center font-mono text-[10px]">
-                          {allowed ? (
-                            <span className="px-2.5 py-0.5 rounded-full bg-[#C6F432]/15 text-[#C6F432] border border-[#C6F432]/30">
-                              ALLOW
-                            </span>
-                          ) : (
-                            <span className="px-2.5 py-0.5 rounded-full bg-white/[0.04] text-white/30 border border-white/[0.08]">
-                              LOCKED
-                            </span>
-                          )}
-                        </td>
-                      );
-                    })}
-                    {isAdmin && (
-                      <td className="py-4 px-5 text-right">
-                        <button
-                          onClick={() => handleDelete(doc.id, doc.filename)}
-                          disabled={deletingId === doc.id}
-                          className="font-mono text-[11px] px-3 py-1 rounded-full border border-[#EF4444]/40 text-[#FCA5A5] hover:bg-[#EF4444]/15 cursor-pointer disabled:opacity-40"
-                        >
-                          {deletingId === doc.id ? "..." : "Delete"}
-                        </button>
-                      </td>
-                    )}
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </section>
+                ) : docs.length === 0 ? (
+                  <tr>
+                    <td colSpan={9} className="py-10 text-center font-mono text-[#8A8D93]">
+                      No documents accessible for role [{user?.role}].
+                    </td>
+                  </tr>
+                ) : (
+                  docs.map((doc) => (
+                    <tr key={doc.id} className="hover:bg-white/[0.02] transition-colors">
+                      <td className="py-4 px-5 font-medium text-white">{doc.filename}</td>
+                      <td className="py-4 px-4 font-mono text-[#8A8D93]">{doc.total_pages}</td>
+                      <td className="py-4 px-4 font-mono">
+                        {doc.pii_risks && doc.pii_risks.length > 0 ? (
+                          <span className="px-2.5 py-0.5 rounded-full text-[10px] bg-white text-[#0B0B0C] font-semibold">
+                            {doc.pii_risks.join(", ")}
+                          </span>
+                        ) : (
+                          <span className="text-[#8A8D93] text-[10px]">CLEAN</span>
+                        )}
+                      </td>
+                      <td className="py-4 px-4 font-mono">
+                        <span className="px-2.5 py-0.5 rounded-full text-[10px] border border-[#C6F432]/35 text-[#C6F432] bg-[#C6F432]/10">
+                          {doc.status}
+                        </span>
+                      </td>
+                      {ALL_ROLES.map((r) => {
+                        const allowed = doc.allowed_roles.includes(r);
+                        return (
+                          <td key={r} className="py-4 px-3 text-center font-mono text-[10px]">
+                            {allowed ? (
+                              <span className="px-2.5 py-0.5 rounded-full bg-[#C6F432]/15 text-[#C6F432] border border-[#C6F432]/30">
+                                ALLOW
+                              </span>
+                            ) : (
+                              <span className="px-2.5 py-0.5 rounded-full bg-white/[0.04] text-white/30 border border-white/[0.08]">
+                                LOCKED
+                              </span>
+                            )}
+                          </td>
+                        );
+                      })}
+                      {isAdmin && (
+                        <td className="py-4 px-5 text-right">
+                          <button
+                            onClick={() => handleDelete(doc.id, doc.filename)}
+                            disabled={deletingId === doc.id}
+                            className="font-mono text-[11px] px-3 py-1 rounded-full border border-[#EF4444]/40 text-[#FCA5A5] hover:bg-[#EF4444]/15 cursor-pointer disabled:opacity-40"
+                          >
+                            {deletingId === doc.id ? "..." : "Delete"}
+                          </button>
+                        </td>
+                      )}
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </SpotlightCard>
       </main>
     </div>
   );

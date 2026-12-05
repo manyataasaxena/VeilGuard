@@ -23,6 +23,51 @@
   stroke-dasharray: 240 1360;
   animation: beamTravel 6s linear infinite;
 }
+
+@keyframes packetFlow {
+  0% {
+    stroke-dashoffset: 200;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+.animate-packet-flow {
+  stroke-dasharray: 18 140;
+  animation: packetFlow 2.6s linear infinite;
+}
+
+@keyframes borderOrbit {
+  0% {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  100% {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+.animate-border-orbit {
+  animation: borderOrbit 5.5s linear infinite;
+}
+
+@keyframes blurFadeIn {
+  0% {
+    opacity: 0;
+    filter: blur(8px);
+    transform: translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0px);
+    transform: translateY(0px);
+  }
+}
+
+.animate-blur-in {
+  animation: blurFadeIn 0.65s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
