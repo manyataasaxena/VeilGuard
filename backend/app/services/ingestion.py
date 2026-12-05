@@ -5,7 +5,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.models.db_models import Document, DocumentChunk
-from app.services.guardrails import redact_pii
+from app.services.guardrails import redact_pii, detect_prompt_injection
 
 
 def chunk_text(text: str, chunk_size: int = 700, overlap: int = 120) -> list[str]:
@@ -24,6 +24,10 @@ def chunk_text(text: str, chunk_size: int = 700, overlap: int = 120) -> list[str
 
 
 def get_embeddings_batch(texts: list[str]) -> list[list[float]]:
+    """
+    Uses Gemini embedding-001 with Matryoshka Representation Learning (MRL)
+    sliced down to 384 dimensions via outputDimensionality to optimize pgvector index size.
+    """
     if not texts:
         return []
     url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:batchEmbedContents"
@@ -81,6 +85,11 @@ def ingest_pdf_document(
     for page_idx, page in enumerate(reader.pages, start=1):
         raw_text = page.extract_text() or ""
         for ch in chunk_text(raw_text):
+            # Check for Indirect Prompt Injection embedded inside PDF text
+            is_indirect_injection, _ = detect_prompt_injection(ch)
+            if is_indirect_injection:
+                detected_pii_risks.add("INDIRECT_INJECTION_RISK")
+
             page_chunks.append((page_idx, ch))
             _, found = redact_pii(ch)
             detected_pii_risks.update(found)

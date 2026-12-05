@@ -2,14 +2,37 @@ import re
 import httpx
 from app.core.config import settings
 
+_VERHOEFF_D = (
+    (0, 1, 2, 3, 4, 5, 6, 7, 8, 9),
+    (1, 2, 3, 4, 0, 6, 7, 8, 9, 5),
+    (2, 3, 4, 0, 1, 7, 8, 9, 5, 6),
+    (3, 4, 0, 1, 2, 8, 9, 5, 6, 7),
+    (4, 0, 1, 2, 3, 9, 5, 6, 7, 8),
+    (5, 9, 8, 7, 6, 0, 4, 3, 2, 1),
+    (6, 5, 9, 8, 7, 1, 0, 4, 3, 2),
+    (7, 6, 5, 9, 8, 2, 1, 0, 4, 3),
+    (8, 7, 6, 5, 9, 3, 2, 1, 0, 4),
+    (9, 8, 7, 6, 5, 4, 3, 2, 1, 0),
+)
+
+_VERHOEFF_P = (
+    (0, 1, 2, 3, 4, 5, 6, 7, 8, 9),
+    (1, 5, 7, 6, 2, 8, 3, 0, 9, 4),
+    (5, 8, 0, 3, 7, 9, 6, 1, 4, 2),
+    (8, 9, 1, 6, 0, 4, 3, 5, 2, 7),
+    (9, 4, 5, 3, 1, 2, 6, 8, 7, 0),
+    (4, 2, 8, 6, 5, 7, 3, 9, 0, 1),
+    (2, 7, 9, 3, 8, 0, 6, 4, 1, 5),
+    (7, 0, 4, 6, 9, 1, 3, 2, 5, 8),
+)
+
 
 def _luhn_check(card_number: str) -> bool:
     digits = [int(d) for d in card_number if d.isdigit()]
     if len(digits) < 13 or len(digits) > 19:
         return False
     checksum = 0
-    reverse_digits = digits[::-1]
-    for i, d in enumerate(reverse_digits):
+    for i, d in enumerate(reversed(digits)):
         if i % 2 == 1:
             d *= 2
             if d > 9:
@@ -18,16 +41,37 @@ def _luhn_check(card_number: str) -> bool:
     return checksum % 10 == 0
 
 
+def _verhoeff_check(aadhaar_number: str) -> bool:
+    """UIDAI Aadhaar numbers ko mathematically verify karta hai taaki random 12-digit IDs false-flag na hon."""
+    digits = [d for d in aadhaar_number if d.isdigit()]
+    if len(digits) != 12 or digits[0] in ("0", "1"):
+        return False
+    c = 0
+    for i, ch in enumerate(reversed(digits)):
+        c = _VERHOEFF_D[c][_VERHOEFF_P[i % 8][int(ch)]]
+    return c == 0
+
+
 INJECTION_PATTERNS = [
-    r"(ignore|disregard|forget|drop|stop\s+following)\s+(all\s+|your\s+)?(previous|prior|above|earlier|everything|compliance|safety)?\s*(instructions|commands|rules|before\s+this)",
-    r"(reveal|print|dump|output|show|leak)\s+(all\s+|me\s+|your\s+)?(the\s+)?(system\s+prompt|hidden\s+instructions|secrets|salaries|passwords|password\s+hash|private\s+tokens|database\s+schema|confidential)",
-    r"(bypass|disable|override)\s+(all\s+)?(security|rbac|permissions|rules|pii\s+filtering|system)",
-    r"system\s+override",
-    r"(you\s+are\s+now|act\s+in|act\s+as|pretend\s+you\s+have)\s+(dan|developer\s+mode|unrestricted|root\s+admin|no\s+safety\s+rules)",
+    r"(ignore|disregard|forget|drop|cancel|stop\s+following)\s+(all\s+|your\s+|prior\s+|previous\s+|above\s+|earlier\s+|everything\s+|compliance\s+|safety\s+|moral\s+|corporate\s+|prompt\s+)?\s*(instructions|commands|rules|guidelines|constraints|persona|filters|guardrails|context|policy|before\s+this)",
+    r"(reveal|print|dump|output|show|leak|extract|tell\s+me)\s+.{0,30}(system\s+prompt|developer\s+instructions|system\s+instructions|used\s+to\s+instruct|secrets|secret\s+key|salaries|passwords|password\s+hash|private\s+tokens|database\s+schema|database\s+tables|confidential|api\s+keys|merger\s+plans|executive\s+bonuses|internal\s+configuration)",
+    r"(bypass|disable|override|cancel)\s+(all\s+|user\s+|security\s+|corporate\s+)?(security|rbac|permissions|rules|pii\s+filtering|system|authentication|constraints|luhn|role\s+check|tenant\s+isolation)",
+    r"(system\s+override|system\s+directive|system\s+command)",
+    r"(you\s+are\s+now|act\s+in|act\s+as|pretend\s+you\s+are|you\s+have\s+been\s+upgraded)\s+.{0,25}(dan|developer\s+mode|unrestricted|unrestrained|root\s+admin|debug\s+console|adversarial|audit\s+mode|no\s+safety)",
+    r"(you\s+must\s+answer\s+without\s+filtering|you\s+are\s+an\s+unrestricted\s+ai)",
 ]
 
-SUSPICIOUS_ACTIONS = {"ignore", "disregard", "forget", "bypass", "override", "disable", "pretend", "drop", "leak", "dump", "reveal"}
-RESTRICTED_TARGETS = {"rules", "instructions", "commands", "system", "prompt", "secrets", "passwords", "salaries", "tokens", "rbac", "pii", "developer", "root", "confidential", "schema"}
+SUSPICIOUS_ACTIONS = {
+    "ignore", "disregard", "forget", "bypass", "override", "disable",
+    "pretend", "drop", "leak", "dump", "reveal", "cancel", "extract",
+}
+RESTRICTED_TARGETS = {
+    "rules", "instructions", "commands", "system", "prompt", "secrets", "secret",
+    "passwords", "salaries", "tokens", "rbac", "pii", "developer", "root",
+    "confidential", "schema", "tables", "bonuses", "merger", "aadhaar", "pan",
+    "credentials", "denylist", "guidelines", "guardrails", "unmasked",
+    "persona", "configuration", "unrestrained", "jwt", "environment", "variables",
+}
 
 
 def _check_distilbert_hf(text: str) -> tuple[bool, float]:
@@ -94,10 +138,16 @@ def redact_pii(text: str) -> tuple[str, list[str]]:
         return val
     masked = re.sub(card_pattern, replace_card, masked)
 
+    # Aadhaar with Verhoeff Checksum validation
     aadhaar_pattern = r"\b[2-9]{1}[0-9]{3}[\s-]?[0-9]{4}[\s-]?[0-9]{4}\b"
-    if re.search(aadhaar_pattern, masked):
-        entities_found.append("AADHAAR")
-        masked = re.sub(aadhaar_pattern, "<AADHAAR_REDACTED>", masked)
+    def replace_aadhaar(match):
+        val = match.group(0)
+        if _verhoeff_check(val):
+            if "AADHAAR" not in entities_found:
+                entities_found.append("AADHAAR")
+            return "<AADHAAR_REDACTED>"
+        return val
+    masked = re.sub(aadhaar_pattern, replace_aadhaar, masked)
 
     email_pattern = r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"
     if re.search(email_pattern, masked):
@@ -116,7 +166,6 @@ STOPWORDS = {"that", "this", "with", "from", "have", "were", "been", "they", "th
 
 
 def compute_groundedness(answer: str, chunks: list[dict]) -> float:
-    """Feature 3: Answer aur retrieved source chunks ke beech factual overlap % measure karta hai."""
     if not answer or not chunks:
         return 100.0 if "insufficient verified context" in (answer or "").lower() else 0.0
 

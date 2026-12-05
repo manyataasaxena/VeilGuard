@@ -10,36 +10,66 @@ from app.core.database import redis_client
 
 RATE_CAPACITY = 15.0
 RATE_REFILL_PER_SEC = 0.5
+FUZZY_CACHE_THRESHOLD = 0.82
+
+# Atomic Redis Lua Script: Read + Refill + Decrement executes in 1 single thread (Zero Race Condition)
+TOKEN_BUCKET_LUA = """
+local key = KEYS[1]
+local capacity = tonumber(ARGV[1])
+local refill_rate = tonumber(ARGV[2])
+local now = tonumber(ARGV[3])
+
+local data = redis.call("HMGET", key, "tokens", "last_ts")
+local tokens = tonumber(data[1])
+local last_ts = tonumber(data[2])
+
+if tokens == nil or last_ts == nil then
+    tokens = capacity - 1.0
+    redis.call("HSET", key, "tokens", tostring(tokens), "last_ts", tostring(now))
+    redis.call("EXPIRE", key, 120)
+    return 1
+end
+
+local elapsed = math.max(0.0, now - last_ts)
+tokens = math.min(capacity, tokens + elapsed * refill_rate)
+
+if tokens < 1.0 then
+    return 0
+end
+
+tokens = tokens - 1.0
+redis.call("HSET", key, "tokens", tostring(tokens), "last_ts", tostring(now))
+redis.call("EXPIRE", key, 120)
+return 1
+"""
 
 
 def check_rate_limit(user_id: str) -> None:
-    """Redis Token-Bucket Rate Limiter (Fail-Open if Redis is temporarily unreachable)."""
+    """
+    Atomic Token-Bucket Rate Limiter via Redis Lua.
+    Design Trade-Off: Fails-OPEN on Redis outage to preserve availability for legitimate enterprise users,
+    assuming upstream API gateway/WAF handles raw DDoS protection.
+    """
     key = f"veilguard:ratelimit:{user_id}"
     now = time.time()
     try:
-        data = redis_client.hgetall(key)
-        if not data:
-            tokens = RATE_CAPACITY - 1.0
-            redis_client.hset(key, mapping={"tokens": str(tokens), "last_ts": str(now)})
-            redis_client.expire(key, 120)
-            return
-
-        tokens = float(data.get("tokens", RATE_CAPACITY))
-        last_ts = float(data.get("last_ts", now))
-        elapsed = max(0.0, now - last_ts)
-        tokens = min(RATE_CAPACITY, tokens + elapsed * RATE_REFILL_PER_SEC)
-
-        if tokens < 1.0:
+        allowed = redis_client.eval(
+            TOKEN_BUCKET_LUA,
+            1,
+            key,
+            str(RATE_CAPACITY),
+            str(RATE_REFILL_PER_SEC),
+            str(now),
+        )
+        if int(allowed) == 0:
             raise HTTPException(
                 status_code=429,
-                detail="Rate limit exceeded (Token Bucket empty). Please wait a few seconds.",
+                detail="Rate limit exceeded (Atomic Token Bucket empty). Please wait a few seconds.",
             )
-
-        tokens -= 1.0
-        redis_client.hset(key, mapping={"tokens": str(tokens), "last_ts": str(now)})
-        redis_client.expire(key, 120)
+    except HTTPException:
+        raise
     except RedisError as e:
-        print(f"[Redis Fail-Open] Rate limiter skipped: {e}")
+        print(f"[Redis Fail-Open] Atomic rate limiter skipped: {e}")
 
 
 def _get_cache_version(org_id: str) -> str:
@@ -51,7 +81,6 @@ def _get_cache_version(org_id: str) -> str:
 
 
 def invalidate_org_cache(org_id: str) -> None:
-    """Jab bhi PDF upload ya delete ho, poora stale cache O(1) mein invalidate karta hai."""
     try:
         redis_client.incr(f"veilguard:cache_ver:{org_id}")
     except RedisError as e:
@@ -64,6 +93,7 @@ def _normalize(text: str) -> str:
 
 
 def _ngram_cosine(q1: str, q2: str) -> float:
+    """Tier-2 Local Fuzzy Lexical Match (<1ms)."""
     def features(s: str) -> Counter:
         words = _normalize(s).split()
         bigrams = [f"{words[i]}_{words[i+1]}" for i in range(len(words) - 1)]
@@ -84,8 +114,8 @@ def get_cached_response(org_id: str, role: str, masked_query: str) -> dict | Non
         ver = _get_cache_version(org_id)
         norm = _normalize(masked_query)
         q_hash = hashlib.sha256(norm.encode()).hexdigest()[:16]
-        exact_key = f"veilguard:cache:exact:{org_id}:v{ver}:{role}:{q_hash}"
 
+        exact_key = f"veilguard:cache:exact:{org_id}:v{ver}:{role}:{q_hash}"
         raw = redis_client.get(exact_key)
         if raw:
             return json.loads(raw)
@@ -94,7 +124,7 @@ def get_cached_response(org_id: str, role: str, masked_query: str) -> dict | Non
         recent_items = redis_client.lrange(bucket_key, 0, 24)
         for item_str in recent_items:
             item = json.loads(item_str)
-            if _ngram_cosine(masked_query, item["query_masked"]) >= 0.78:
+            if _ngram_cosine(masked_query, item["query_masked"]) >= FUZZY_CACHE_THRESHOLD:
                 return item["response"]
     except RedisError as e:
         print(f"[Redis Fail-Open] Cache lookup skipped: {e}")
@@ -106,6 +136,7 @@ def set_cached_response(org_id: str, role: str, masked_query: str, response_data
         ver = _get_cache_version(org_id)
         norm = _normalize(masked_query)
         q_hash = hashlib.sha256(norm.encode()).hexdigest()[:16]
+
         exact_key = f"veilguard:cache:exact:{org_id}:v{ver}:{role}:{q_hash}"
         bucket_key = f"veilguard:cache:bucket:{org_id}:v{ver}:{role}"
 

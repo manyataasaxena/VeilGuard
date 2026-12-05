@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import SpotlightCard from "@/components/SpotlightCard";
-import { loginWithDemo } from "@/lib/api";
+import { API_BASE, loginWithDemo, saveSession } from "@/lib/api";
 
 const DEMO_ROLES = [
   {
@@ -94,6 +94,16 @@ const ARCH_NODES = [
 
 export default function HomePage() {
   const router = useRouter();
+  const [authMode, setAuthMode] = useState<"demo" | "custom">("demo");
+  const [customTab, setCustomTab] = useState<"login" | "register">("login");
+
+  // Custom Auth Form states
+  const [orgName, setOrgName] = useState("Acme Labs");
+  const [fullName, setFullName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [selectedRole, setSelectedRole] = useState("FINANCE");
+
   const [loadingRole, setLoadingRole] = useState<string | null>(null);
   const [hoveredRole, setHoveredRole] = useState(DEMO_ROLES[0]);
   const [leftTab, setLeftTab] = useState<"trace" | "arch">("trace");
@@ -112,15 +122,56 @@ export default function HomePage() {
     return () => timers.forEach(clearTimeout);
   }, [scenario]);
 
-  async function handleLogin(email: string, role: string) {
+  async function handleDemoLogin(userEmail: string, role: string) {
     setError("");
     setLoadingRole(role);
     try {
-      await loginWithDemo(email);
+      await loginWithDemo(userEmail);
       router.push("/chat");
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Backend unreachable";
       setError(`${msg}. Start FastAPI on port 8001 first.`);
+    } finally {
+      setLoadingRole(null);
+    }
+  }
+
+  async function handleCustomAuth(e: React.FormEvent) {
+    e.preventDefault();
+    setError("");
+    setLoadingRole("custom");
+
+    try {
+      if (customTab === "login") {
+        const res = await fetch(`${API_BASE}/auth/login`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, password }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Invalid email or password");
+        saveSession(data.access_token, data.user);
+        router.push("/chat");
+      } else {
+        const res = await fetch(`${API_BASE}/auth/register`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            org_name: orgName,
+            full_name: fullName,
+            email,
+            password,
+            role: selectedRole,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Registration failed");
+        saveSession(data.access_token, data.user);
+        router.push("/chat");
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Authentication failed";
+      setError(msg);
     } finally {
       setLoadingRole(null);
     }
@@ -214,7 +265,7 @@ export default function HomePage() {
             </p>
           </div>
 
-          {/* Mode Toggle: Live Trace Simulator vs Animated Architecture Map */}
+          {/* Mode Toggle: Live Trace vs Architecture Beams */}
           <SpotlightCard className="p-6">
             <div className="space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-3.5">
@@ -320,10 +371,8 @@ export default function HomePage() {
                 </>
               ) : (
                 <div className="space-y-3">
-                  {/* Magic UI Style Animated Fiber-Optic Architecture Diagram */}
                   <div className="bg-[#0B0B0C]/90 border border-white/[0.08] rounded-xl p-3">
                     <svg viewBox="0 0 620 200" className="w-full h-44">
-                      {/* Base dim fiber lines */}
                       {[
                         "M 108 99 C 132 99, 132 45, 156 45",
                         "M 108 99 C 132 99, 132 155, 156 155",
@@ -347,7 +396,6 @@ export default function HomePage() {
                         </g>
                       ))}
 
-                      {/* Interactive Nodes */}
                       {ARCH_NODES.map((node) => {
                         const isSelected = activeNode.id === node.id;
                         return (
@@ -394,19 +442,41 @@ export default function HomePage() {
           </SpotlightCard>
         </section>
 
-        {/* Right 40% — Orbiting Border Beam Role Console */}
+        {/* Right 40% — Dual Auth Console: 1-Click Demo OR Custom Login/Register */}
         <section className="lg:col-span-5 relative animate-blur-in">
           <div className="pointer-events-none absolute -inset-6 bg-[radial-gradient(circle_at_center,rgba(198,244,50,0.14),transparent_68%)] blur-2xl" />
 
           <SpotlightCard beam className="p-7 shadow-2xl">
             <div className="space-y-6">
-              <div className="space-y-1">
-                <h2 className="text-xl font-medium tracking-tight text-white">
-                  Enter live workspace
-                </h2>
-                <p className="text-xs text-[#8A8D93]">
-                  FinCorp Global · Hover a role to inspect perimeter access
-                </p>
+              {/* Header with Switcher Tabs */}
+              <div className="flex items-center justify-between border-b border-white/[0.08] pb-4">
+                <div className="space-y-0.5">
+                  <h2 className="text-xl font-medium tracking-tight text-white">
+                    {authMode === "demo" ? "Enter live workspace" : customTab === "login" ? "Sign in to account" : "Create new organization"}
+                  </h2>
+                  <p className="text-xs text-[#8A8D93]">
+                    {authMode === "demo" ? "1-Click Recruiter access" : "JWT + bcrypt authenticated session"}
+                  </p>
+                </div>
+
+                <div className="flex bg-[#0B0B0C] p-1 rounded-full border border-white/10">
+                  <button
+                    onClick={() => setAuthMode("demo")}
+                    className={`px-3 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
+                      authMode === "demo" ? "bg-[#C6F432] text-[#0B0B0C]" : "text-[#8A8D93] hover:text-white"
+                    }`}
+                  >
+                    Demo
+                  </button>
+                  <button
+                    onClick={() => setAuthMode("custom")}
+                    className={`px-3 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
+                      authMode === "custom" ? "bg-[#C6F432] text-[#0B0B0C]" : "text-[#8A8D93] hover:text-white"
+                    }`}
+                  >
+                    Custom
+                  </button>
+                </div>
               </div>
 
               {error && (
@@ -415,61 +485,171 @@ export default function HomePage() {
                 </div>
               )}
 
-              <div className="space-y-3">
-                {DEMO_ROLES.map((item) => {
-                  const isHovered = hoveredRole.role === item.role;
-                  return (
+              {/* Mode A: 1-Click Demo Sessions */}
+              {authMode === "demo" ? (
+                <>
+                  <div className="space-y-3">
+                    {DEMO_ROLES.map((item) => {
+                      const isHovered = hoveredRole.role === item.role;
+                      return (
+                        <button
+                          key={item.role}
+                          onMouseEnter={() => setHoveredRole(item)}
+                          onClick={() => handleDemoLogin(item.email, item.role)}
+                          disabled={loadingRole !== null}
+                          className={`w-full text-left p-4 rounded-xl transition-colors flex items-center justify-between gap-4 cursor-pointer disabled:opacity-50 border ${
+                            isHovered
+                              ? "bg-[#1B1D22] border-[#C6F432]/50"
+                              : "bg-[#0B0B0C]/60 border-white/[0.08] hover:border-white/20"
+                          }`}
+                        >
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2.5">
+                              <span className="font-medium text-sm text-white">
+                                {item.name}
+                              </span>
+                              <span className="font-mono text-[10px] px-2 py-0.5 rounded-full bg-white/10 text-white/90">
+                                {item.role}
+                              </span>
+                            </div>
+                            <p className="text-xs text-[#8A8D93] leading-snug">
+                              {item.access}
+                            </p>
+                          </div>
+                          <span className="shrink-0 px-3.5 py-1.5 rounded-full bg-[#C6F432] text-[#0B0B0C] text-xs font-semibold">
+                            {loadingRole === item.role ? "..." : "Enter"}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="rounded-xl bg-[#0B0B0C]/80 border border-white/[0.08] p-4 space-y-2.5">
+                    <div className="text-[11px] font-medium text-[#8A8D93]">
+                      Role X-Ray · <span className="text-[#C6F432]">{hoveredRole.role}</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-y-2 gap-x-4 font-mono text-[11px]">
+                      <div className="text-[#8A8D93]">
+                        Docs: <span className="text-white">{hoveredRole.matrix.docs}</span>
+                      </div>
+                      <div className="text-[#8A8D93]">
+                        PII: <span className="text-[#C6F432]">{hoveredRole.matrix.pii}</span>
+                      </div>
+                      <div className="text-[#8A8D93]">
+                        FinOps: <span className="text-white">{hoveredRole.matrix.finops}</span>
+                      </div>
+                      <div className="text-[#8A8D93]">
+                        Audit: <span className="text-white">{hoveredRole.matrix.audit}</span>
+                      </div>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                /* Mode B: Real Custom Login / Register Form */
+                <form onSubmit={handleCustomAuth} className="space-y-4">
+                  <div className="flex border-b border-white/10 text-xs font-mono mb-2">
                     <button
-                      key={item.role}
-                      onMouseEnter={() => setHoveredRole(item)}
-                      onClick={() => handleLogin(item.email, item.role)}
-                      disabled={loadingRole !== null}
-                      className={`w-full text-left p-4 rounded-xl transition-colors flex items-center justify-between gap-4 cursor-pointer disabled:opacity-50 border ${
-                        isHovered
-                          ? "bg-[#1B1D22] border-[#C6F432]/50"
-                          : "bg-[#0B0B0C]/60 border-white/[0.08] hover:border-white/20"
+                      type="button"
+                      onClick={() => setCustomTab("login")}
+                      className={`pb-2.5 mr-6 border-b-2 font-semibold transition-colors cursor-pointer ${
+                        customTab === "login"
+                          ? "border-[#C6F432] text-white"
+                          : "border-transparent text-[#8A8D93]"
                       }`}
                     >
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2.5">
-                          <span className="font-medium text-sm text-white">
-                            {item.name}
-                          </span>
-                          <span className="font-mono text-[10px] px-2 py-0.5 rounded-full bg-white/10 text-white/90">
-                            {item.role}
-                          </span>
-                        </div>
-                        <p className="text-xs text-[#8A8D93] leading-snug">
-                          {item.access}
-                        </p>
-                      </div>
-                      <span className="shrink-0 px-3.5 py-1.5 rounded-full bg-[#C6F432] text-[#0B0B0C] text-xs font-semibold">
-                        {loadingRole === item.role ? "..." : "Enter"}
-                      </span>
+                      LOGIN
                     </button>
-                  );
-                })}
-              </div>
+                    <button
+                      type="button"
+                      onClick={() => setCustomTab("register")}
+                      className={`pb-2.5 border-b-2 font-semibold transition-colors cursor-pointer ${
+                        customTab === "register"
+                          ? "border-[#C6F432] text-white"
+                          : "border-transparent text-[#8A8D93]"
+                      }`}
+                    >
+                      REGISTER ORG
+                    </button>
+                  </div>
 
-              <div className="rounded-xl bg-[#0B0B0C]/80 border border-white/[0.08] p-4 space-y-2.5">
-                <div className="text-[11px] font-medium text-[#8A8D93]">
-                  Role X-Ray · <span className="text-[#C6F432]">{hoveredRole.role}</span>
-                </div>
-                <div className="grid grid-cols-2 gap-y-2 gap-x-4 font-mono text-[11px]">
-                  <div className="text-[#8A8D93]">
-                    Docs: <span className="text-white">{hoveredRole.matrix.docs}</span>
+                  {customTab === "register" && (
+                    <>
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-mono text-[#8A8D93]">ORGANIZATION NAME</label>
+                        <input
+                          type="text"
+                          required
+                          value={orgName}
+                          onChange={(e) => setOrgName(e.target.value)}
+                          placeholder="e.g. Apex Security Inc"
+                          className="w-full px-3.5 py-2 rounded-xl bg-[#0B0B0C] border border-white/15 text-xs text-white focus:outline-none focus:border-[#C6F432]"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-mono text-[#8A8D93]">YOUR NAME</label>
+                        <input
+                          type="text"
+                          required
+                          value={fullName}
+                          onChange={(e) => setFullName(e.target.value)}
+                          placeholder="e.g. Priyanshu Sharma"
+                          className="w-full px-3.5 py-2 rounded-xl bg-[#0B0B0C] border border-white/15 text-xs text-white focus:outline-none focus:border-[#C6F432]"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-mono text-[#8A8D93]">ASSIGN ROLE</label>
+                        <select
+                          value={selectedRole}
+                          onChange={(e) => setSelectedRole(e.target.value)}
+                          className="w-full px-3.5 py-2 rounded-xl bg-[#0B0B0C] border border-white/15 text-xs text-white focus:outline-none focus:border-[#C6F432]"
+                        >
+                          <option value="ADMIN">ADMIN (Full Access)</option>
+                          <option value="FINANCE">FINANCE (Finance Docs Only)</option>
+                          <option value="INTERN">INTERN (Restricted / Public Only)</option>
+                        </select>
+                      </div>
+                    </>
+                  )}
+
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-mono text-[#8A8D93]">EMAIL ADDRESS</label>
+                    <input
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="you@company.com"
+                      className="w-full px-3.5 py-2 rounded-xl bg-[#0B0B0C] border border-white/15 text-xs text-white focus:outline-none focus:border-[#C6F432]"
+                    />
                   </div>
-                  <div className="text-[#8A8D93]">
-                    PII: <span className="text-[#C6F432]">{hoveredRole.matrix.pii}</span>
+
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-mono text-[#8A8D93]">PASSWORD</label>
+                    <input
+                      type="password"
+                      required
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="••••••••"
+                      className="w-full px-3.5 py-2 rounded-xl bg-[#0B0B0C] border border-white/15 text-xs text-white focus:outline-none focus:border-[#C6F432]"
+                    />
                   </div>
-                  <div className="text-[#8A8D93]">
-                    FinOps: <span className="text-white">{hoveredRole.matrix.finops}</span>
-                  </div>
-                  <div className="text-[#8A8D93]">
-                    Audit: <span className="text-white">{hoveredRole.matrix.audit}</span>
-                  </div>
-                </div>
-              </div>
+
+                  <button
+                    type="submit"
+                    disabled={loadingRole !== null}
+                    className="w-full mt-2 py-3 rounded-xl bg-[#C6F432] text-[#0B0B0C] font-semibold text-xs tracking-wide uppercase hover:bg-[#b5e028] disabled:opacity-50 cursor-pointer"
+                  >
+                    {loadingRole === "custom"
+                      ? "Authenticating..."
+                      : customTab === "login"
+                      ? "Sign In ->"
+                      : "Create Account & Org ->"}
+                  </button>
+                </form>
+              )}
             </div>
           </SpotlightCard>
         </section>
