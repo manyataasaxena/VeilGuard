@@ -32,6 +32,7 @@ class User(Base):
     full_name = Column(String(120), nullable=False)
     password_hash = Column(String(255), nullable=False)
     role = Column(String(30), nullable=False, default="INTERN")
+    token_version = Column(Integer, nullable=False, default=1)
     created_at = Column(DateTime(timezone=True), default=utc_now)
 
 

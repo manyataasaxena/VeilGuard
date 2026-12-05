@@ -49,7 +49,15 @@ def get_embeddings_batch(texts: list[str]) -> list[list[float]]:
                 for t in batch
             ]
         }
-        resp = httpx.post(url, headers=headers, json=payload, timeout=30.0)
+        resp = None
+        for attempt in range(2):
+            try:
+                resp = httpx.post(url, headers=headers, json=payload, timeout=30.0)
+                resp.raise_for_status()
+                break
+            except (httpx.RemoteProtocolError, httpx.TimeoutException):
+                if attempt == 1:
+                    raise
         resp.raise_for_status()
         data = resp.json()
         for item in data["embeddings"]:

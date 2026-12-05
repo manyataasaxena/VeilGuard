@@ -6,7 +6,6 @@ from app.services.ingestion import get_embeddings_batch
 
 
 def _stage2_rerank_score(query: str, content: str, rrf_score: float) -> float:
-    """Stage-2 lightweight lexical + phrase coverage reranker."""
     q_terms = [t for t in re.findall(r"[a-z0-9]+", query.lower()) if len(t) > 2]
     if not q_terms:
         return rrf_score
@@ -22,42 +21,53 @@ def hybrid_rbac_search(
     user_role: str,
     query: str,
     top_k: int = 4,
+    mode: str = "rerank",
 ) -> list[dict]:
-    query_vec = get_embeddings_batch([query])[0]
+    """
+    mode options for Retrieval Ablation:
+      - 'dense'  : pgvector cosine similarity only
+      - 'bm25'   : PostgreSQL TSVECTOR full-text search only
+      - 'hybrid' : Reciprocal Rank Fusion (RRF) of dense + bm25
+      - 'rerank' : RRF + Stage-2 lexical coverage reranking (Production default)
+    """
+    vec_rows = []
+    if mode in ("dense", "hybrid", "rerank"):
+        query_vec = get_embeddings_batch([query])[0]
+        vec_rows = (
+            db.query(
+                DocumentChunk,
+                Document.filename,
+                DocumentChunk.embedding.cosine_distance(query_vec).label("distance"),
+            )
+            .join(Document, DocumentChunk.doc_id == Document.id)
+            .filter(
+                DocumentChunk.org_id == org_id,
+                DocumentChunk.allowed_roles.any(user_role),
+            )
+            .order_by("distance")
+            .limit(15)
+            .all()
+        )
 
-    vec_rows = (
-        db.query(
-            DocumentChunk,
-            Document.filename,
-            DocumentChunk.embedding.cosine_distance(query_vec).label("distance"),
+    kw_rows = []
+    if mode in ("bm25", "hybrid", "rerank"):
+        ts_query = func.plainto_tsquery("english", query)
+        kw_rows = (
+            db.query(
+                DocumentChunk,
+                Document.filename,
+                func.ts_rank(DocumentChunk.search_vector, ts_query).label("rank_score"),
+            )
+            .join(Document, DocumentChunk.doc_id == Document.id)
+            .filter(
+                DocumentChunk.org_id == org_id,
+                DocumentChunk.allowed_roles.any(user_role),
+                DocumentChunk.search_vector.op("@@")(ts_query),
+            )
+            .order_by(func.ts_rank(DocumentChunk.search_vector, ts_query).desc())
+            .limit(15)
+            .all()
         )
-        .join(Document, DocumentChunk.doc_id == Document.id)
-        .filter(
-            DocumentChunk.org_id == org_id,
-            DocumentChunk.allowed_roles.any(user_role),
-        )
-        .order_by("distance")
-        .limit(15)
-        .all()
-    )
-
-    ts_query = func.plainto_tsquery("english", query)
-    kw_rows = (
-        db.query(
-            DocumentChunk,
-            Document.filename,
-            func.ts_rank(DocumentChunk.search_vector, ts_query).label("rank_score"),
-        )
-        .join(Document, DocumentChunk.doc_id == Document.id)
-        .filter(
-            DocumentChunk.org_id == org_id,
-            DocumentChunk.allowed_roles.any(user_role),
-            DocumentChunk.search_vector.op("@@")(ts_query),
-        )
-        .order_by(func.ts_rank(DocumentChunk.search_vector, ts_query).desc())
-        .limit(15)
-        .all()
-    )
 
     rrf_scores: dict[str, dict] = {}
     k = 60
@@ -86,9 +96,11 @@ def hybrid_rbac_search(
             }
         rrf_scores[chunk.id]["rrf_score"] += 1.0 / (k + rank)
 
-    # Stage-2 Reranking + Duplicate Content Removal
     for item in rrf_scores.values():
-        item["rerank_score"] = _stage2_rerank_score(query, item["content"], item["rrf_score"])
+        if mode == "rerank":
+            item["rerank_score"] = _stage2_rerank_score(query, item["content"], item["rrf_score"])
+        else:
+            item["rerank_score"] = item["rrf_score"]
 
     sorted_items = sorted(rrf_scores.values(), key=lambda x: x["rerank_score"], reverse=True)
 

@@ -82,6 +82,7 @@ def list_documents(
 @router.get("/search")
 def search_documents(
     q: str = Query(..., min_length=2),
+    mode: str = Query("rerank", pattern="^(dense|bm25|hybrid|rerank)$"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -91,9 +92,11 @@ def search_documents(
         user_role=current_user.role,
         query=q,
         top_k=5,
+        mode=mode,
     )
     return {
         "query": q,
+        "mode": mode,
         "user_role": current_user.role,
         "results_count": len(results),
         "results": results,
