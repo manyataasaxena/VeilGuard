@@ -8,9 +8,7 @@ os.environ.setdefault("DATABASE_URL", "postgresql://user:pass@localhost:5432/tes
 os.environ.setdefault("REDIS_URL", "redis://localhost:6379/0")
 os.environ.setdefault("JWT_SECRET", "ci_test_secret_key_that_is_at_least_32_bytes_long")
 
-with patch("sqlalchemy.MetaData.create_all"), patch("app.core.database.run_safe_migrations"):
-    from app.main import app
-
+from app.main import app
 from app.core.database import get_db
 from app.core.security import create_access_token
 

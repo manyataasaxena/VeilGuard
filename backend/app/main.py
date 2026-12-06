@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 from fastapi import FastAPI, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
@@ -7,15 +8,21 @@ from app.core.database import get_db, redis_client, engine, Base, run_safe_migra
 from app.models import db_models  # noqa: F401
 from app.api import auth, documents, chat, admin
 
-# 1. Enable pgvector extension & run migrations safely
-with engine.begin() as _conn:
-    _conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector;"))
 
-Base.metadata.create_all(bind=engine)
-run_safe_migrations()
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Runs when server boots up, safely avoided during raw module import in unit tests
+    try:
+        with engine.begin() as _conn:
+            _conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector;"))
+        Base.metadata.create_all(bind=engine)
+        run_safe_migrations()
+    except Exception as e:
+        print(f"[Lifespan Startup Warning] DB Init: {e}")
+    yield
 
-# 2. FastAPI app definition
-app = FastAPI(title="VeilGuard AI Gateway", version="1.0.0")
+
+app = FastAPI(title="VeilGuard AI Gateway", version="1.0.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
