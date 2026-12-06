@@ -4,15 +4,25 @@ from sqlalchemy.orm import Session
 from app.models.db_models import Document, DocumentChunk
 from app.services.ingestion import get_embeddings_batch
 
+QUERY_STOPWORDS = {
+    "what", "which", "when", "where", "how", "why", "who", "does", "did",
+    "can", "will", "the", "and", "for", "with", "from", "that", "this",
+    "under", "into", "about", "there", "have", "are", "was", "were",
+}
+
 
 def _stage2_rerank_score(query: str, content: str, rrf_score: float) -> float:
-    q_terms = [t for t in re.findall(r"[a-z0-9]+", query.lower()) if len(t) > 2]
+    q_terms = [
+        t for t in re.findall(r"[a-z0-9]+", query.lower())
+        if len(t) > 1 and t not in QUERY_STOPWORDS
+    ]
     if not q_terms:
         return rrf_score
     c_lower = content.lower()
     hits = sum(1 for t in q_terms if t in c_lower)
     coverage = hits / len(q_terms)
-    return rrf_score + (0.015 * coverage)
+    # Tuned weight (0.002) matches RRF rank delta scale (~0.0003) without overpowering dense semantics
+    return rrf_score + (0.002 * coverage)
 
 
 def hybrid_rbac_search(
@@ -23,13 +33,6 @@ def hybrid_rbac_search(
     top_k: int = 4,
     mode: str = "rerank",
 ) -> list[dict]:
-    """
-    mode options for Retrieval Ablation:
-      - 'dense'  : pgvector cosine similarity only
-      - 'bm25'   : PostgreSQL TSVECTOR full-text search only
-      - 'hybrid' : Reciprocal Rank Fusion (RRF) of dense + bm25
-      - 'rerank' : RRF + Stage-2 lexical coverage reranking (Production default)
-    """
     vec_rows = []
     if mode in ("dense", "hybrid", "rerank"):
         query_vec = get_embeddings_batch([query])[0]
@@ -51,23 +54,34 @@ def hybrid_rbac_search(
 
     kw_rows = []
     if mode in ("bm25", "hybrid", "rerank"):
-        ts_query = func.plainto_tsquery("english", query)
-        kw_rows = (
-            db.query(
-                DocumentChunk,
-                Document.filename,
-                func.ts_rank(DocumentChunk.search_vector, ts_query).label("rank_score"),
-            )
-            .join(Document, DocumentChunk.doc_id == Document.id)
-            .filter(
-                DocumentChunk.org_id == org_id,
-                DocumentChunk.allowed_roles.any(user_role),
-                DocumentChunk.search_vector.op("@@")(ts_query),
-            )
-            .order_by(func.ts_rank(DocumentChunk.search_vector, ts_query).desc())
-            .limit(15)
-            .all()
-        )
+        # Alphanumeric-only tokens (no hyphens!) taaki REG-401A -> "reg | 401a" safely parse ho
+        clean_tokens = [
+            w.lower() for w in re.findall(r"[a-zA-Z0-9]+", query)
+            if len(w) >= 2 and w.lower() not in QUERY_STOPWORDS
+        ]
+        if clean_tokens:
+            or_query_str = " | ".join(dict.fromkeys(clean_tokens))
+            ts_query = func.to_tsquery("english", or_query_str)
+            try:
+                kw_rows = (
+                    db.query(
+                        DocumentChunk,
+                        Document.filename,
+                        func.ts_rank_cd(DocumentChunk.search_vector, ts_query).label("rank_score"),
+                    )
+                    .join(Document, DocumentChunk.doc_id == Document.id)
+                    .filter(
+                        DocumentChunk.org_id == org_id,
+                        DocumentChunk.allowed_roles.any(user_role),
+                        DocumentChunk.search_vector.op("@@")(ts_query),
+                    )
+                    .order_by(func.ts_rank_cd(DocumentChunk.search_vector, ts_query).desc())
+                    .limit(15)
+                    .all()
+                )
+            except Exception as e:
+                print(f"[BM25 Fallback] {e}")
+                db.rollback()
 
     rrf_scores: dict[str, dict] = {}
     k = 60

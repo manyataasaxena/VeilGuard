@@ -1,3 +1,4 @@
+import time
 import httpx
 from redis.exceptions import RedisError
 from app.core.config import settings
@@ -5,6 +6,7 @@ from app.core.database import redis_client
 
 CIRCUIT_KEY = "veilguard:circuit:groq_open"
 GROQ_MODEL_CACHE_KEY = "veilguard:groq:active_model"
+_local_circuit_until: float = 0.0
 
 
 def build_grounded_prompt(query: str, chunks: list[dict]) -> str:
@@ -132,11 +134,15 @@ def _call_gemini(prompt: str) -> tuple[str, int, str]:
 
 
 def generate_with_circuit_breaker(query: str, chunks: list[dict], force_primary_fail: bool = False) -> dict:
+    global _local_circuit_until
     prompt = build_grounded_prompt(query, chunks)
+
+    groq_open = time.time() < _local_circuit_until
     try:
-        groq_open = redis_client.get(CIRCUIT_KEY) == "1"
+        if redis_client.get(CIRCUIT_KEY) == "1":
+            groq_open = True
     except RedisError:
-        groq_open = False
+        pass
 
     failover_triggered = False
 
@@ -153,6 +159,7 @@ def generate_with_circuit_breaker(query: str, chunks: list[dict], force_primary_
             }
         except Exception as e:
             print(f"[Circuit Breaker] Groq failed -> switching to Gemini: {e}")
+            _local_circuit_until = time.time() + 60.0
             try:
                 redis_client.setex(CIRCUIT_KEY, 60, "1")
             except RedisError:
@@ -172,7 +179,6 @@ def generate_with_circuit_breaker(query: str, chunks: list[dict], force_primary_
             "failover_triggered": failover_triggered,
         }
     except Exception as e:
-        # Agar Groq AUR Gemini dono fail ho jayein -> Graceful Extractive Degradation (0 crash!)
         print(f"[Graceful Degradation] Both LLM providers unavailable: {e}")
         excerpts = "\n\n".join(
             f"[Source {i}: {c['filename']}, Page {c['page_number']}]\n{c['content'][:300]}..."

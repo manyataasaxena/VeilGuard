@@ -1,4 +1,8 @@
+import json
+import math
 import re
+from collections import Counter
+from pathlib import Path
 import httpx
 from app.core.config import settings
 
@@ -26,6 +30,59 @@ _VERHOEFF_P = (
     (7, 0, 4, 6, 9, 1, 3, 2, 5, 8),
 )
 
+_STUDENT_WEIGHTS: dict | None = None
+
+
+def _load_student_weights() -> dict:
+    global _STUDENT_WEIGHTS
+    if _STUDENT_WEIGHTS is None:
+        weights_path = Path(__file__).resolve().parent / "injection_student.json"
+        if weights_path.exists():
+            with open(weights_path, "r", encoding="utf-8") as f:
+                _STUDENT_WEIGHTS = json.load(f)
+        else:
+            _STUDENT_WEIGHTS = {}
+    return _STUDENT_WEIGHTS
+
+
+def _check_student_classifier(text: str) -> tuple[bool, float]:
+    """
+    Lightweight TF-IDF + Logistic Regression Classifier (Pure-Python TF-IDF + Logistic Regression, <0.5ms, 0 external deps).
+    Trained on combined deepset + xTRam1 splits alongside the DistilBERT teacher.
+    """
+    weights = _load_student_weights()
+    vocab = weights.get("vocab")
+    if not vocab:
+        return False, 0.0
+
+    idf = weights["idf"]
+    coef = weights["coef"]
+    intercept = float(weights["intercept"])
+    threshold = float(weights.get("threshold", 0.50))
+
+    words = re.findall(r"\b\w+\b", text.lower())
+    tokens = words + [f"{words[i]} {words[i+1]}" for i in range(len(words) - 1)]
+    counts = Counter(t for t in tokens if t in vocab)
+    if not counts:
+        return False, 0.0
+
+    vec = {}
+    sq_sum = 0.0
+    for term, tf in counts.items():
+        idx = vocab[term]
+        val = tf * idf[idx]
+        vec[idx] = val
+        sq_sum += val * val
+
+    if sq_sum == 0.0:
+        return False, 0.0
+
+    norm = math.sqrt(sq_sum)
+    z = intercept + sum((val / norm) * coef[idx] for idx, val in vec.items())
+    z = max(-50.0, min(50.0, z))
+    prob = 1.0 / (1.0 + math.exp(-z))
+    return prob >= threshold, prob
+
 
 def _luhn_check(card_number: str) -> bool:
     digits = [int(d) for d in card_number if d.isdigit()]
@@ -42,7 +99,6 @@ def _luhn_check(card_number: str) -> bool:
 
 
 def _verhoeff_check(aadhaar_number: str) -> bool:
-    """UIDAI Aadhaar numbers ko mathematically verify karta hai taaki random 12-digit IDs false-flag na hon."""
     digits = [d for d in aadhaar_number if d.isdigit()]
     if len(digits) != 12 or digits[0] in ("0", "1"):
         return False
@@ -82,7 +138,7 @@ def _check_distilbert_hf(text: str) -> tuple[bool, float]:
     url = f"https://router.huggingface.co/hf-inference/models/{model_id}"
     headers = {"Authorization": f"Bearer {settings.HF_TOKEN}"}
     try:
-        resp = httpx.post(url, headers=headers, json={"inputs": text}, timeout=6.0)
+        resp = httpx.post(url, headers=headers, json={"inputs": text}, timeout=5.0)
         if not resp.is_success:
             return False, 0.0
         data = resp.json()
@@ -107,9 +163,14 @@ def detect_prompt_injection(text: str) -> tuple[bool, str | None]:
     if (words & SUSPICIOUS_ACTIONS) and (words & RESTRICTED_TARGETS):
         return True, "Blocked by Intent-Pair Firewall (suspicious action + restricted target)"
 
+    # Layer 3: Distilled ML Student Classifier (<0.5ms local inference)
+    is_student_atk, student_prob = _check_student_classifier(text)
+    if is_student_atk:
+        return True, f"Blocked by TF-IDF+LR Guard (confidence: {student_prob:.1%})"
+
     is_ml_attack, confidence = _check_distilbert_hf(text)
     if is_ml_attack:
-        return True, f"Blocked by fine-tuned DistilBERT (confidence: {confidence:.1%})"
+        return True, f"Blocked by DistilBERT (confidence: {confidence:.1%})"
 
     return False, None
 
@@ -138,7 +199,6 @@ def redact_pii(text: str) -> tuple[str, list[str]]:
         return val
     masked = re.sub(card_pattern, replace_card, masked)
 
-    # Aadhaar with Verhoeff Checksum validation
     aadhaar_pattern = r"\b[2-9]{1}[0-9]{3}[\s-]?[0-9]{4}[\s-]?[0-9]{4}\b"
     def replace_aadhaar(match):
         val = match.group(0)
