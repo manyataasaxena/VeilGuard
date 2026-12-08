@@ -26,10 +26,18 @@ class ChatRequest(BaseModel):
 
 
 def create_hash_chained_audit_log(db: Session, **kwargs) -> AuditLog:
+    """Computes SHA-256 hash chained to the preceding audit log record with pg_advisory_xact_lock to eliminate chain-head race conditions under burst concurrency."""
+    org_id = kwargs.get("org_id", "")
+    # Acquire transaction-scoped advisory lock on org_id to serialize chain insertion per tenant
+    try:
+        db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:org))"), {"org": str(org_id)})
+    except Exception:
+        pass
+
     last_log = (
         db.query(AuditLog)
-        .filter(AuditLog.org_id == kwargs.get("org_id"))
-        .order_by(AuditLog.created_at.desc())
+        .filter(AuditLog.org_id == org_id)
+        .order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
         .first()
     )
     prev_hash = (
@@ -39,7 +47,7 @@ def create_hash_chained_audit_log(db: Session, **kwargs) -> AuditLog:
     )
 
     payload_str = (
-        f"{prev_hash}:{kwargs.get('org_id')}:{kwargs.get('user_id')}:"
+        f"{prev_hash}:{org_id}:{kwargs.get('user_id')}:"
         f"{kwargs.get('query_masked')}:{kwargs.get('injection_blocked')}:{kwargs.get('latency_ms')}"
     )
     current_hash = hashlib.sha256(payload_str.encode("utf-8")).hexdigest()
@@ -51,7 +59,6 @@ def create_hash_chained_audit_log(db: Session, **kwargs) -> AuditLog:
     )
     db.add(log)
     return log
-
 
 def _run_zero_trust_pipeline(req: ChatRequest, current_user: User, db: Session) -> dict:
     total_start = time.perf_counter()

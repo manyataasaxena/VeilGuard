@@ -27,7 +27,10 @@ redis_client = redis.from_url(
 
 
 def run_safe_migrations():
-    """Safely evolves schema, enforces triggers, and configures NOBYPASSRLS role + strict RLS."""
+    """
+    Safely evolves schema, enforces tamper-resistant triggers,
+    and forces strict PostgreSQL Row-Level Security (RLS) under veilguard_app role.
+    """
     stmts = [
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER DEFAULT 1;",
         "ALTER TABLE documents ADD COLUMN IF NOT EXISTS pii_risks JSONB DEFAULT '[]'::jsonb;",
@@ -62,8 +65,10 @@ def run_safe_migrations():
         CREATE POLICY rls_doc_chunks_tenant_role ON document_chunks
         FOR SELECT
         USING (
-            org_id = NULLIF(current_setting('app.current_org_id', true), '')
-            AND allowed_roles @> ARRAY[NULLIF(current_setting('app.current_user_role', true), '')]::varchar[]
+            NULLIF(current_setting('app.current_org_id', true), '') IS NOT NULL
+            AND org_id = current_setting('app.current_org_id', true)
+            AND NULLIF(current_setting('app.current_user_role', true), '') IS NOT NULL
+            AND allowed_roles @> ARRAY[current_setting('app.current_user_role', true)]::varchar[]
         );
         """,
         "DROP POLICY IF EXISTS rls_doc_chunks_insert ON document_chunks;",
@@ -75,7 +80,7 @@ def run_safe_migrations():
         for s in stmts:
             conn.execute(text(s))
 
-    # Create non-bypassing application role so Neon's default owner BYPASSRLS cannot skip RLS
+    # Provision least-privilege non-owner application role so Neon owner BYPASSRLS is stripped
     role_stmts = [
         """
         DO $$

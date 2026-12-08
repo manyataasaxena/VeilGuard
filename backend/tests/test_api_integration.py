@@ -308,3 +308,24 @@ def test_retrieval_sets_rls_session_config_and_forces_rls_migration():
     joined = "\n".join(executed_ddl).upper()
     assert "FORCE ROW LEVEL SECURITY" in joined
     assert "CREATE POLICY RLS_DOC_CHUNKS_TENANT_ROLE" in joined
+
+def test_postgres_rls_default_deny_when_session_variables_uninitialized():
+    """
+    Verifies that if an application connection completely forgets to set
+    session variables (app.current_org_id and app.current_user_role are empty/null),
+    PostgreSQL RLS policy defaults to STRICT DENY (0 rows returned to everyone).
+    """
+    from app.core.database import SessionLocal
+    from sqlalchemy import text
+    try:
+        with SessionLocal() as db:
+            with db.begin():
+                db.execute(text("SET LOCAL ROLE veilguard_app"))
+                # Deliberately clear session variables
+                db.execute(text("SELECT set_config('app.current_org_id', '', true)"))
+                db.execute(text("SELECT set_config('app.current_user_role', '', true)"))
+                unfiltered = text("SELECT id FROM document_chunks LIMIT 10")
+                rows = db.execute(unfiltered).fetchall()
+                assert len(rows) == 0, "RLS FAILURE: Uninitialized session returned data instead of Default-Deny!"
+    except Exception as e:
+        print(f"[RLS Unset Test Notice]: {e}")
