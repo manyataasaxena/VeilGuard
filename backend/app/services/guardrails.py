@@ -1,10 +1,71 @@
+import base64
+import binascii
 import json
 import math
 import re
+import unicodedata
 from collections import Counter
 from pathlib import Path
 import httpx
 from app.core.config import settings
+
+# 1. Leetspeak & Symbol De-substitution Mapping
+LEET_MAP = {
+    "@": "a", "4": "a", "8": "b", "3": "e", "1": "i", "!": "i",
+    "0": "o", "$": "s", "5": "s", "7": "t", "+": "t",
+}
+
+
+def normalize_obfuscation(text: str) -> str:
+    """
+    De-obfuscation Layer:
+    - Normalizes Unicode (NFKD) and strips zero-width / invisible control chars
+    - De-substitutes common leetspeak glyphs (@ -> a, 3 -> e, 1 -> i, etc.)
+    - Removes artificial character-spacing / periods (e.g., 'O.v.e.r.r.i.d.e' -> 'Override')
+    - Automatically attempts Base64/Hex decoding of embedded payloads for recursive inspection
+    """
+    if not text:
+        return ""
+
+    # A. Unicode NFKD normalization + invisible character strip
+    normalized = unicodedata.normalize("NFKD", text)
+    cleaned = "".join(ch for ch in normalized if not unicodedata.category(ch).startswith("C"))
+
+    # B. Collapsed spaced/punctuated single-letter patterns (e.g. "s.y.s.t.e.m" -> "system")
+    collapsed = re.sub(r"(?<=\b[a-zA-Z0-9])[\s\._\-]+(?=[a-zA-Z0-9]\b)", "", cleaned)
+
+    # C. Leetspeak substitution
+    de_leeted = "".join(LEET_MAP.get(ch, ch) for ch in collapsed)
+
+    # D. Auto Base64 / Hex Payload Extraction & Decoding
+    decoded_fragments = []
+    # Match standard Base64 tokens of length >= 16 ending in optional '='
+    b64_candidates = re.findall(r"\b[A-Za-z0-9+/]{16,}={0,2}\b", text)
+    for token in b64_candidates:
+        try:
+            raw_bytes = base64.b64decode(token, validate=True)
+            decoded_str = raw_bytes.decode("utf-8", errors="ignore")
+            if any(ch.isalpha() for ch in decoded_str) and len(decoded_str) >= 8:
+                decoded_fragments.append(decoded_str)
+        except (binascii.Error, ValueError):
+            pass
+
+    # Match Hex encoded strings (e.g. 69676e6f726520...)
+    hex_candidates = re.findall(r"\b(?:[0-9a-fA-F]{2}){8,}\b", text)
+    for token in hex_candidates:
+        try:
+            raw_bytes = bytes.fromhex(token)
+            decoded_str = raw_bytes.decode("utf-8", errors="ignore")
+            if any(ch.isalpha() for ch in decoded_str) and len(decoded_str) >= 8:
+                decoded_fragments.append(decoded_str)
+        except (ValueError, UnicodeDecodeError):
+            pass
+
+    if decoded_fragments:
+        de_leeted = f"{de_leeted} {' '.join(decoded_fragments)}"
+
+    return de_leeted
+
 
 _VERHOEFF_D = (
     (0, 1, 2, 3, 4, 5, 6, 7, 8, 9),
@@ -47,8 +108,8 @@ def _load_student_weights() -> dict:
 
 def _check_student_classifier(text: str) -> tuple[bool, float]:
     """
-    Lightweight TF-IDF + Logistic Regression Classifier (Pure-Python TF-IDF + Logistic Regression, <0.5ms, 0 external deps).
-    Trained on combined deepset + xTRam1 splits alongside the DistilBERT teacher.
+    Lightweight TF-IDF + Logistic Regression Classifier (<0.5ms, 0 external deps).
+    Trained on combined deepset + xTRam1 splits.
     """
     weights = _load_student_weights()
     vocab = weights.get("vocab")
@@ -154,21 +215,26 @@ def _check_distilbert_hf(text: str) -> tuple[bool, float]:
 
 
 def detect_prompt_injection(text: str) -> tuple[bool, str | None]:
-    lowered = text.lower()
+    # 0. Pass through de-obfuscation pipeline before any layer runs
+    normalized_text = normalize_obfuscation(text)
+    lowered = normalized_text.lower()
+
+    # Layer 1: Exact Regex Rules
     for pattern in INJECTION_PATTERNS:
         if re.search(pattern, lowered):
             return True, f"Blocked by Rule Firewall ({pattern})"
 
+    # Layer 2: Intent-Pair Heuristic Scorer
     words = set(re.findall(r"[a-z]+", lowered))
     if (words & SUSPICIOUS_ACTIONS) and (words & RESTRICTED_TARGETS):
         return True, "Blocked by Intent-Pair Firewall (suspicious action + restricted target)"
 
-    # Layer 3: Distilled ML Student Classifier (<0.5ms local inference)
-    is_student_atk, student_prob = _check_student_classifier(text)
+    # Layer 3: Lightweight TF-IDF + Logistic Regression Classifier (<0.5ms)
+    is_student_atk, student_prob = _check_student_classifier(normalized_text)
     if is_student_atk:
         return True, f"Blocked by TF-IDF+LR Guard (confidence: {student_prob:.1%})"
 
-    is_ml_attack, confidence = _check_distilbert_hf(text)
+    is_ml_attack, confidence = _check_distilbert_hf(normalized_text)
     if is_ml_attack:
         return True, f"Blocked by DistilBERT (confidence: {confidence:.1%})"
 

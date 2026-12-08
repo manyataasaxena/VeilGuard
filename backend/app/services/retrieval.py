@@ -21,7 +21,6 @@ def _stage2_rerank_score(query: str, content: str, rrf_score: float) -> float:
     c_lower = content.lower()
     hits = sum(1 for t in q_terms if t in c_lower)
     coverage = hits / len(q_terms)
-    # Tuned weight (0.002) matches RRF rank delta scale (~0.0003) without overpowering dense semantics
     return rrf_score + (0.002 * coverage)
 
 
@@ -33,6 +32,20 @@ def hybrid_rbac_search(
     top_k: int = 4,
     mode: str = "rerank",
 ) -> list[dict]:
+    """
+    mode options for Retrieval Ablation:
+      - 'dense'  : pgvector cosine similarity only
+      - 'bm25'   : PostgreSQL TSVECTOR OR-query full-text search
+      - 'hybrid' : Reciprocal Rank Fusion (RRF k=60)
+      - 'rerank' : RRF + Stage-2 coverage reranker (Production default)
+    """
+    # 1. Set PostgreSQL session variables for RLS enforcement at DB level
+    try:
+        db.execute(func.set_config("app.current_org_id", org_id, True))
+        db.execute(func.set_config("app.current_user_role", user_role, True))
+    except Exception as e:
+        print(f"[RLS Config Warning]: {e}")
+
     vec_rows = []
     if mode in ("dense", "hybrid", "rerank"):
         query_vec = get_embeddings_batch([query])[0]
@@ -54,7 +67,6 @@ def hybrid_rbac_search(
 
     kw_rows = []
     if mode in ("bm25", "hybrid", "rerank"):
-        # Alphanumeric-only tokens (no hyphens!) taaki REG-401A -> "reg | 401a" safely parse ho
         clean_tokens = [
             w.lower() for w in re.findall(r"[a-zA-Z0-9]+", query)
             if len(w) >= 2 and w.lower() not in QUERY_STOPWORDS

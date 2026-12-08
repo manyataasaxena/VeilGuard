@@ -27,7 +27,7 @@ redis_client = redis.from_url(
 
 
 def run_safe_migrations():
-    """Safely evolves schema AND enforces tamper-resistant append-only triggers on audit_logs."""
+    """Safely evolves schema, enforces tamper-resistant triggers, and activates PostgreSQL Row-Level Security (RLS)."""
     stmts = [
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER DEFAULT 1;",
         "ALTER TABLE documents ADD COLUMN IF NOT EXISTS pii_risks JSONB DEFAULT '[]'::jsonb;",
@@ -52,6 +52,18 @@ def run_safe_migrations():
         CREATE TRIGGER trg_audit_logs_no_truncate
         BEFORE TRUNCATE ON audit_logs
         FOR EACH STATEMENT EXECUTE FUNCTION prevent_audit_log_mutation();
+        """,
+        # PostgreSQL Row-Level Security (RLS) on document_chunks
+        "ALTER TABLE document_chunks ENABLE ROW LEVEL SECURITY;",
+        "DROP POLICY IF EXISTS rls_doc_chunks_tenant_role ON document_chunks;",
+        """
+        CREATE POLICY rls_doc_chunks_tenant_role ON document_chunks
+        FOR SELECT
+        USING (
+            (current_setting('app.current_org_id', true) IS NULL OR org_id = current_setting('app.current_org_id', true))
+            AND
+            (current_setting('app.current_user_role', true) IS NULL OR allowed_roles @> ARRAY[current_setting('app.current_user_role', true)]::varchar[])
+        );
         """,
     ]
     with engine.begin() as conn:

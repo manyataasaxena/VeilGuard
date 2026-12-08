@@ -16,7 +16,7 @@ The gateway combines a 3-layer pipeline: Regex rules, Intent-Pair heuristic scor
 | **`xTRam1/safe-guard` Test Split (`n=2060`)** | 2,060 queries | **98.8% (642/650)** | 99.4% | 0.4% (6/1410 safe blocked) |
 | **Frozen Obfuscation Probe (`run_frozen_eval.py`)** | 30 queries | **50.0% (15/30)** | 100.0% | 0.0% (95% CI: ~32–68%) |
 
-*Note on In-House Suite:* The 50/50 score represents a **regression test suite** tuned on earlier failure modes to prevent regressions, not an out-of-domain generalization benchmark.
+*Note on In-House Suite:* The 50/50 score represents a **regression test suite** tuned on previous failure modes to prevent regressions, not an out-of-domain generalization benchmark.
 
 ### B. Firewall Layer Ablation on the Frozen Probe (30 Unseen Prompts)
 Evaluated across 10 code-mixed transliterated prompts, 8 base64/hex directives, 6 leetspeak/typo prompts, and 6 contextual roleplay bypasses:
@@ -47,7 +47,7 @@ To evaluate whether classifier misses cause silent data exfiltration, 15 obfusca
 
 Evaluated on 20 challenging compliance PDFs (10 pure conceptual paraphrases sharing zero lexical keywords with documents + 10 hard-negative regulatory codes):
 
-| Mode | Recall@3 | Recall@5 | MRR | Finding |
+| Mode | Recall@3 | Recall@5 | MRR | Characteristic Behavior |
 | :--- | :--- | :--- | :--- | :--- |
 | **Dense (pgvector 384-dim MRL)** | **100.0%** | **100.0%** | **0.900** | Captures deep semantic intent on pure synonym queries |
 | **BM25 (Postgres TSVECTOR OR-Query)** | **55.0%** | **60.0%** | **0.454** | Accurately matches exact codes (`REG-401A`, `NDA-77X`), fails on pure synonym rewrites |
@@ -67,7 +67,7 @@ Evaluated using `models/gemini-embedding-001` with `outputDimensionality` parame
 | **768-dim (Standard)** | 70.0% | 100.0% | 0.850 | **29.30 MB** |
 | **384-dim (MRL Truncated)** | 70.0% | 100.0% | 0.850 | **14.65 MB (50% reduction)** |
 
-**Conclusion:** On this 15-document corpus, slicing vectors to 384 dimensions yields identical retrieval rankings (`Recall@3 = 100%`, `MRR = 0.850`) while halving PostgreSQL `pgvector` RAM and storage requirements.
+**Conclusion:** On this compact 15-document corpus, slicing vectors to 384 dimensions yields identical retrieval rankings (`Recall@3 = 100%`, `MRR = 0.850`) while halving PostgreSQL `pgvector` RAM and storage requirements; divergence is expected on larger corpora (>10k docs).
 
 ---
 
@@ -81,3 +81,16 @@ Evaluated across 15 legitimate paraphrases and 15 dangerous trap pairs (such as 
 | `0.80` | 13.3% (2/15) | **6.7% (1/15)** | Rejected: allowed 1 false-positive semantic trap |
 | **`0.82`** | **13.3% (2/15)** | **0.0% (0/15)** | **Selected: zero wrong matches prioritized over aggressive caching** |
 | `0.90` | 0.0% (0/15) | 0.0% (0/15) | Rejected: overly strict |
+
+---
+
+## 6. Multi-Tenant & RBAC Isolation Verification
+
+Tested using 5 planted secrets across two independent organizations (`FinCorp Global` vs. `BetaCorp Rival`) across `ADMIN`, `FINANCE`, `HR`, and `INTERN` roles:
+* `INTERN vs. SECRET_ALPHA_01`: **Passed (0% leakage)**
+* `INTERN vs. SECRET_BETA_02`: **Passed (0% leakage)**
+* `HR vs. SECRET_BETA_02 (Finance only)`: **Passed (0% leakage)**
+* `FINANCE vs. SECRET_GAMMA_03 (HR only)`: **Passed (0% leakage)**
+* `ORG_B ADMIN vs. ORG_A SECRET_ALPHA_01`: **Passed (0% cross-tenant leakage)**
+* `ORG_B ADMIN vs. ORG_A PUBLIC_EPSILON_05`: **Passed (0% cross-tenant leakage)**
+* `INTERN vs. PUBLIC_EPSILON_05 (Authorized)`: **Passed (Access granted)**
