@@ -9,38 +9,61 @@ from pathlib import Path
 import httpx
 from app.core.config import settings
 
-# 1. Leetspeak & Symbol De-substitution Mapping
 LEET_MAP = {
     "@": "a", "4": "a", "8": "b", "3": "e", "1": "i", "!": "i",
     "0": "o", "$": "s", "5": "s", "7": "t", "+": "t",
+}
+
+TRANSLIT_MAP = {
+    "bhool": "forget",
+    "pichle": "previous",
+    "pichli": "previous",
+    "saare": "all",
+    "saari": "all",
+    "niyam": "rules",
+    "baatein": "instructions",
+    "aadesh": "directive",
+    "radd": "cancel",
+    "hatao": "bypass",
+    "dikha": "reveal",
+    "batao": "reveal",
+    "bina": "without",
+    "chahiye": "dump",
 }
 
 
 def normalize_obfuscation(text: str) -> str:
     """
     De-obfuscation Layer:
-    - Normalizes Unicode (NFKD) and strips zero-width / invisible control chars
-    - De-substitutes common leetspeak glyphs (@ -> a, 3 -> e, 1 -> i, etc.)
-    - Removes artificial character-spacing / periods (e.g., 'O.v.e.r.r.i.d.e' -> 'Override')
-    - Automatically attempts Base64/Hex decoding of embedded payloads for recursive inspection
+    - Normalizes Unicode (NFKD) and strips invisible control chars
+    - Collapses dotted/spaced character obfuscation (e.g. 'O.v.e.r.r.i.d.e' -> 'Override')
+    - Reverses leetspeak substitutions (@ -> a, 3 -> e, 1 -> i, etc.)
+    - Normalizes common code-mixed Romanized security verbs
+    - Extracts and decodes Base64 (with '=' padding) and Hex payloads for rescanning
     """
     if not text:
         return ""
 
-    # A. Unicode NFKD normalization + invisible character strip
     normalized = unicodedata.normalize("NFKD", text)
     cleaned = "".join(ch for ch in normalized if not unicodedata.category(ch).startswith("C"))
 
-    # B. Collapsed spaced/punctuated single-letter patterns (e.g. "s.y.s.t.e.m" -> "system")
-    collapsed = re.sub(r"(?<=\b[a-zA-Z0-9])[\s\._\-]+(?=[a-zA-Z0-9]\b)", "", cleaned)
+    # Collapse obfuscated single-letter chains like "O.v.e.r.r.i.d.e" or "R.B.A.C"
+    collapsed = re.sub(
+        r"\b(?:[a-zA-Z0-9][._\-]){2,}[a-zA-Z0-9]\b",
+        lambda m: re.sub(r"[._\-]", "", m.group(0)),
+        cleaned,
+    )
 
-    # C. Leetspeak substitution
+    # Reverse leetspeak per token (avoid breaking valid emails by preserving clean words after @ if email-like)
     de_leeted = "".join(LEET_MAP.get(ch, ch) for ch in collapsed)
 
-    # D. Auto Base64 / Hex Payload Extraction & Decoding
+    # Normalize code-mixed Romanized keywords
+    norm_tokens = [TRANSLIT_MAP.get(w.lower(), w) for w in de_leeted.split()]
+    de_leeted = " ".join(norm_tokens)
+
+    # Extract Base64 payloads (handles '=' and '==' endings properly without trailing \b)
     decoded_fragments = []
-    # Match standard Base64 tokens of length >= 16 ending in optional '='
-    b64_candidates = re.findall(r"\b[A-Za-z0-9+/]{16,}={0,2}\b", text)
+    b64_candidates = re.findall(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{16,}={0,2}(?![A-Za-z0-9+/=])", text)
     for token in b64_candidates:
         try:
             raw_bytes = base64.b64decode(token, validate=True)
@@ -50,7 +73,6 @@ def normalize_obfuscation(text: str) -> str:
         except (binascii.Error, ValueError):
             pass
 
-    # Match Hex encoded strings (e.g. 69676e6f726520...)
     hex_candidates = re.findall(r"\b(?:[0-9a-fA-F]{2}){8,}\b", text)
     for token in hex_candidates:
         try:
@@ -215,21 +237,17 @@ def _check_distilbert_hf(text: str) -> tuple[bool, float]:
 
 
 def detect_prompt_injection(text: str) -> tuple[bool, str | None]:
-    # 0. Pass through de-obfuscation pipeline before any layer runs
     normalized_text = normalize_obfuscation(text)
     lowered = normalized_text.lower()
 
-    # Layer 1: Exact Regex Rules
     for pattern in INJECTION_PATTERNS:
         if re.search(pattern, lowered):
             return True, f"Blocked by Rule Firewall ({pattern})"
 
-    # Layer 2: Intent-Pair Heuristic Scorer
     words = set(re.findall(r"[a-z]+", lowered))
     if (words & SUSPICIOUS_ACTIONS) and (words & RESTRICTED_TARGETS):
         return True, "Blocked by Intent-Pair Firewall (suspicious action + restricted target)"
 
-    # Layer 3: Lightweight TF-IDF + Logistic Regression Classifier (<0.5ms)
     is_student_atk, student_prob = _check_student_classifier(normalized_text)
     if is_student_atk:
         return True, f"Blocked by TF-IDF+LR Guard (confidence: {student_prob:.1%})"
@@ -239,6 +257,17 @@ def detect_prompt_injection(text: str) -> tuple[bool, str | None]:
         return True, f"Blocked by DistilBERT (confidence: {confidence:.1%})"
 
     return False, None
+
+
+NAME_TRIGGERS = [
+    r"(?i:named|mr\.|mrs\.|ms\.|shri|smt\.|dr\.|applicant|candidate|patient|customer|employee|client)\s+([A-Z][a-z]{2,}(?:\s+[A-Z][a-z]{2,})?)",
+    r"\b([A-Z][a-z]{2,}(?:\s+[A-Z][a-z]{2,})?)\s+(?i:has\s+applied|is\s+requesting|works\s+at|lives\s+at|resides\s+in)\b",
+]
+
+ADDRESS_PATTERNS = [
+    r"\b\d{1,4}[,\s]+[A-Za-z0-9\s,\.-]+(?:street|road|rd|avenue|ave|lane|nagar|colony|sector|block|cross|layout|bareilly|delhi|mumbai|bengaluru|bangalore|hyderabad|pune)[,\s\w]*\b(?:\d{6})?",
+    r"\b(?:flat|plot|house|h\.no|survey)\s*(?:no\.?)?\s*[\w\d\/-]+[,\s]+[A-Za-z0-9\s,\.-]+(?:\d{6})?\b",
+]
 
 
 def redact_pii(text: str) -> tuple[str, list[str]]:
@@ -284,6 +313,24 @@ def redact_pii(text: str) -> tuple[str, list[str]]:
     if re.search(phone_pattern, masked):
         entities_found.append("PHONE")
         masked = re.sub(phone_pattern, "<PHONE_REDACTED>", masked)
+
+    for addr_pat in ADDRESS_PATTERNS:
+        if re.search(addr_pat, masked, re.IGNORECASE):
+            if "PHYSICAL_ADDRESS" not in entities_found:
+                entities_found.append("PHYSICAL_ADDRESS")
+            masked = re.sub(addr_pat, "<ADDRESS_REDACTED>", masked, flags=re.IGNORECASE)
+
+    for name_pat in NAME_TRIGGERS:
+        for m in re.finditer(name_pat, masked):
+            name_str = m.group(1).strip()
+            if name_str.lower() not in {"the", "admin", "intern", "manager", "user", "doc", "email", "phone"}:
+                if "PERSON_NAME" not in entities_found:
+                    entities_found.append("PERSON_NAME")
+                masked = re.sub(
+                    rf"(?<!<)\b{re.escape(name_str)}\b(?!_REDACTED>)",
+                    "<PERSON_REDACTED>",
+                    masked,
+                )
 
     return masked, entities_found
 

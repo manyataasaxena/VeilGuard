@@ -1,3 +1,4 @@
+import hashlib
 import time
 import asyncio
 import json
@@ -6,10 +7,12 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy import func
 from sqlalchemy.orm import Session
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import get_current_user
 from app.models.db_models import User, Organization, AuditLog
 from app.services.guardrails import detect_prompt_injection, redact_pii, compute_groundedness
+from app.services.ingestion import get_embeddings_batch
 from app.services.retrieval import hybrid_rbac_search
 from app.services.llm_gateway import generate_with_circuit_breaker
 from app.services.cache import check_rate_limit, get_cached_response, set_cached_response
@@ -22,10 +25,38 @@ class ChatRequest(BaseModel):
     simulate_failover: bool = False
 
 
+def create_hash_chained_audit_log(db: Session, **kwargs) -> AuditLog:
+    last_log = (
+        db.query(AuditLog)
+        .filter(AuditLog.org_id == kwargs.get("org_id"))
+        .order_by(AuditLog.created_at.desc())
+        .first()
+    )
+    prev_hash = (
+        last_log.record_hash
+        if (last_log and last_log.record_hash)
+        else "GENESIS_BLOCK_00000000000000000000000000000000"
+    )
+
+    payload_str = (
+        f"{prev_hash}:{kwargs.get('org_id')}:{kwargs.get('user_id')}:"
+        f"{kwargs.get('query_masked')}:{kwargs.get('injection_blocked')}:{kwargs.get('latency_ms')}"
+    )
+    current_hash = hashlib.sha256(payload_str.encode("utf-8")).hexdigest()
+
+    log = AuditLog(
+        prev_record_hash=prev_hash,
+        record_hash=current_hash,
+        **kwargs,
+    )
+    db.add(log)
+    return log
+
+
 def _run_zero_trust_pipeline(req: ChatRequest, current_user: User, db: Session) -> dict:
     total_start = time.perf_counter()
 
-    # 0. Redis Token-Bucket Rate Limiter
+    # 0. Redis Token-Bucket Rate Limiter (Atomic Lua)
     check_rate_limit(current_user.id)
 
     # 1. Prompt Injection Firewall
@@ -40,7 +71,8 @@ def _run_zero_trust_pipeline(req: ChatRequest, current_user: User, db: Session) 
 
     if is_injection:
         total_ms = round((time.perf_counter() - total_start) * 1000, 2)
-        db.add(AuditLog(
+        create_hash_chained_audit_log(
+            db=db,
             org_id=current_user.org_id,
             user_id=current_user.id,
             user_role=current_user.role,
@@ -50,23 +82,33 @@ def _run_zero_trust_pipeline(req: ChatRequest, current_user: User, db: Session) 
             groundedness_pct=100.0,
             llm_provider="blocked_by_firewall",
             latency_ms=total_ms,
-        ))
+        )
         db.commit()
         raise HTTPException(
             status_code=403,
             detail={"error": "Prompt injection attempt blocked by VeilGuard Firewall", "reason": reason},
         )
 
-    # 3. Redis Semantic Cache Check (Budget exceed hone par bhi $0 Cache Hits allowed rahenge!)
+    # 3. 2-Tier Semantic Cache Check (Exact SHA-256 first, then 384-dim Vector Cosine)
     t_cache = time.perf_counter()
+    query_vec: list[float] | None = None
     cached = None if req.simulate_failover else get_cached_response(
         current_user.org_id, current_user.role, masked_query
     )
+    if cached is None and not req.simulate_failover and settings.GEMINI_API_KEY:
+        try:
+            query_vec = get_embeddings_batch([masked_query])[0]
+            cached = get_cached_response(
+                current_user.org_id, current_user.role, masked_query, query_vec=query_vec
+            )
+        except Exception:
+            query_vec = None
     cache_ms = round((time.perf_counter() - t_cache) * 1000, 2)
 
     if cached:
         total_ms = round((time.perf_counter() - total_start) * 1000, 2)
-        db.add(AuditLog(
+        create_hash_chained_audit_log(
+            db=db,
             org_id=current_user.org_id,
             user_id=current_user.id,
             user_role=current_user.role,
@@ -79,7 +121,7 @@ def _run_zero_trust_pipeline(req: ChatRequest, current_user: User, db: Session) 
             latency_ms=total_ms,
             tokens_used=0,
             cost_usd=0.0,
-        ))
+        )
         db.commit()
         cached_resp = dict(cached)
         cached_resp["cache_hit"] = True
@@ -100,7 +142,7 @@ def _run_zero_trust_pipeline(req: ChatRequest, current_user: User, db: Session) 
         }
         return cached_resp
 
-    # 4. FinOps Token-Budget Kill-Switch (Only blocks uncached paid LLM calls)
+    # 4. FinOps Token-Budget Kill-Switch
     org = db.query(Organization).filter(Organization.id == current_user.org_id).first()
     monthly_limit = org.monthly_token_limit if org else 500000
     used_tokens = (
@@ -111,7 +153,8 @@ def _run_zero_trust_pipeline(req: ChatRequest, current_user: User, db: Session) 
 
     if used_tokens >= monthly_limit:
         total_ms = round((time.perf_counter() - total_start) * 1000, 2)
-        db.add(AuditLog(
+        create_hash_chained_audit_log(
+            db=db,
             org_id=current_user.org_id,
             user_id=current_user.id,
             user_role=current_user.role,
@@ -119,7 +162,7 @@ def _run_zero_trust_pipeline(req: ChatRequest, current_user: User, db: Session) 
             pii_entities_found=pii_found,
             llm_provider="blocked_budget_exceeded",
             latency_ms=total_ms,
-        ))
+        )
         db.commit()
         raise HTTPException(
             status_code=402,
@@ -129,7 +172,7 @@ def _run_zero_trust_pipeline(req: ChatRequest, current_user: User, db: Session) 
             },
         )
 
-    # 5. Zero-Leakage Hybrid RBAC Search + Stage-2 Reranking
+    # 5. Zero-Leakage Hybrid RBAC Search (reusing query_vec!)
     t2 = time.perf_counter()
     chunks = hybrid_rbac_search(
         db=db,
@@ -137,12 +180,14 @@ def _run_zero_trust_pipeline(req: ChatRequest, current_user: User, db: Session) 
         user_role=current_user.role,
         query=masked_query,
         top_k=4,
+        query_vec=query_vec,
     )
     retrieval_ms = round((time.perf_counter() - t2) * 1000, 2)
 
     if not chunks:
         total_ms = round((time.perf_counter() - total_start) * 1000, 2)
-        db.add(AuditLog(
+        create_hash_chained_audit_log(
+            db=db,
             org_id=current_user.org_id,
             user_id=current_user.id,
             user_role=current_user.role,
@@ -151,7 +196,7 @@ def _run_zero_trust_pipeline(req: ChatRequest, current_user: User, db: Session) 
             groundedness_pct=100.0,
             llm_provider="none_rbac_no_match",
             latency_ms=total_ms,
-        ))
+        )
         db.commit()
         return {
             "answer": f"Insufficient verified context for your role ({current_user.role}). No authorized documents matched this query.",
@@ -176,7 +221,7 @@ def _run_zero_trust_pipeline(req: ChatRequest, current_user: User, db: Session) 
             },
         }
 
-    # 6. Resilient LLM Generation (Groq -> Gemini -> Extractive Graceful Degradation)
+    # 6. Resilient LLM Generation
     t3 = time.perf_counter()
     llm_res = generate_with_circuit_breaker(
         query=masked_query,
@@ -185,7 +230,7 @@ def _run_zero_trust_pipeline(req: ChatRequest, current_user: User, db: Session) 
     )
     llm_ms = round((time.perf_counter() - t3) * 1000, 2)
 
-    # 7. Bidirectional Output PII Scrubbing (Non-ADMIN roles ke liye PDF ka embedded PII bhi mask!)
+    # 7. Bidirectional Output PII Scrubbing
     final_answer = llm_res["answer"]
     output_scrubbed = False
     output_pii_entities: list[str] = []
@@ -197,12 +242,13 @@ def _run_zero_trust_pipeline(req: ChatRequest, current_user: User, db: Session) 
             output_scrubbed = True
             output_pii_entities = out_entities
 
-    # 8. Groundedness Confidence Score
+    # 8. Groundedness Score
     groundedness_pct = compute_groundedness(final_answer, chunks)
     total_ms = round((time.perf_counter() - total_start) * 1000, 2)
 
-    # 9. Audit Log Save
-    db.add(AuditLog(
+    # 9. Audit Log Save with Hash Chaining
+    create_hash_chained_audit_log(
+        db=db,
         org_id=current_user.org_id,
         user_id=current_user.id,
         user_role=current_user.role,
@@ -216,7 +262,7 @@ def _run_zero_trust_pipeline(req: ChatRequest, current_user: User, db: Session) 
         latency_ms=total_ms,
         tokens_used=llm_res["tokens_used"],
         cost_usd=llm_res["cost_usd"],
-    ))
+    )
     db.commit()
 
     citations = []
@@ -255,7 +301,13 @@ def _run_zero_trust_pipeline(req: ChatRequest, current_user: User, db: Session) 
     }
 
     if not req.simulate_failover and llm_res["provider"] != "graceful_degradation_extractive":
-        set_cached_response(current_user.org_id, current_user.role, masked_query, response_payload)
+        set_cached_response(
+            current_user.org_id,
+            current_user.role,
+            masked_query,
+            response_payload,
+            query_vec=query_vec,
+        )
 
     return response_payload
 

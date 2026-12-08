@@ -81,4 +81,7 @@ class AuditLog(Base):
     latency_ms = Column(Float, default=0.0)
     tokens_used = Column(Integer, default=0)
     cost_usd = Column(Float, default=0.0)
+    # Cryptographic Hash-Chaining for Tamper-Evidence
+    prev_record_hash = Column(String(64), nullable=True)
+    record_hash = Column(String(64), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utc_now)

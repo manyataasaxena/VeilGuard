@@ -1,4 +1,5 @@
 import json
+import uuid
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 import bcrypt
@@ -13,6 +14,8 @@ from app.models.db_models import User
 
 bearer_scheme = HTTPBearer()
 ALGORITHM = "HS256"
+ACCESS_TOKEN_EXPIRE_MINUTES = 15
+REFRESH_TOKEN_EXPIRE_DAYS = 7
 
 
 def hash_password(password: str) -> str:
@@ -33,7 +36,8 @@ def create_access_token(
     full_name: str = "",
     token_version: int = 1,
 ) -> str:
-    expire = datetime.now(timezone.utc) + timedelta(hours=24)
+    now = datetime.now(timezone.utc)
+    expire = now + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
     payload = {
         "sub": user_id,
         "org_id": org_id,
@@ -41,9 +45,53 @@ def create_access_token(
         "email": email,
         "full_name": full_name,
         "tv": token_version,
+        "type": "access",
+        "jti": str(uuid.uuid4()),
         "exp": expire,
     }
     return jwt.encode(payload, settings.JWT_SECRET, algorithm=ALGORITHM)
+
+
+def create_refresh_token(
+    user_id: str,
+    org_id: str,
+    role: str,
+    email: str = "",
+    full_name: str = "",
+    token_version: int = 1,
+) -> str:
+    now = datetime.now(timezone.utc)
+    expire = now + timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
+    payload = {
+        "sub": user_id,
+        "org_id": org_id,
+        "role": role,
+        "email": email,
+        "full_name": full_name,
+        "tv": token_version,
+        "type": "refresh",
+        "jti": str(uuid.uuid4()),
+        "exp": expire,
+    }
+    return jwt.encode(payload, settings.JWT_SECRET, algorithm=ALGORITHM)
+
+
+def revoke_token_jti(jti: str, ttl_seconds: int = 900) -> None:
+    if not jti:
+        return
+    try:
+        redis_client.setex(f"veilguard:denylist:{jti}", max(60, ttl_seconds), "1")
+    except RedisError:
+        pass
+
+
+def is_token_revoked(jti: str | None) -> bool:
+    if not jti:
+        return False
+    try:
+        return redis_client.get(f"veilguard:denylist:{jti}") == "1"
+    except RedisError:
+        return False
 
 
 def get_current_user(
@@ -53,13 +101,19 @@ def get_current_user(
     token = credentials.credentials
     try:
         payload = jwt.decode(token, settings.JWT_SECRET, algorithms=[ALGORITHM])
+        if payload.get("type", "access") != "access":
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token type")
         user_id = payload.get("sub")
         org_id = payload.get("org_id")
         token_tv = int(payload.get("tv", 1))
+        jti = payload.get("jti")
         if not user_id or not org_id:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
     except jwt.PyJWTError:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token")
+
+    if is_token_revoked(jti):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token has been logged out / revoked")
 
     cache_key = f"veilguard:auth_state:{user_id}"
     live_role = None
@@ -97,4 +151,6 @@ def get_current_user(
         role=live_role,
         email=payload.get("email", ""),
         full_name=payload.get("full_name", live_role),
+        jti=jti,
+        exp=payload.get("exp"),
     )

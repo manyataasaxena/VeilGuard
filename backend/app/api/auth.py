@@ -1,9 +1,22 @@
-from fastapi import APIRouter, Depends, HTTPException
+import time
+import jwt
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 from redis.exceptions import RedisError
 from sqlalchemy.orm import Session
+from app.core.config import settings
 from app.core.database import get_db, redis_client
-from app.core.security import hash_password, verify_password, create_access_token, get_current_user
+from app.core.security import (
+    ALGORITHM,
+    ACCESS_TOKEN_EXPIRE_MINUTES,
+    hash_password,
+    verify_password,
+    create_access_token,
+    create_refresh_token,
+    revoke_token_jti,
+    is_token_revoked,
+    get_current_user,
+)
 from app.models.db_models import Organization, User
 
 router = APIRouter(prefix="/auth", tags=["Authentication & RBAC"])
@@ -22,6 +35,10 @@ class RegisterRequest(BaseModel):
 class LoginRequest(BaseModel):
     email: str
     password: str
+
+
+class RefreshRequest(BaseModel):
+    refresh_token: str
 
 
 class RoleUpdateRequest(BaseModel):
@@ -55,9 +72,12 @@ def register(req: RegisterRequest, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(user)
 
-    token = create_access_token(user.id, user.org_id, user.role, user.email, user.full_name, user.token_version)
+    access_token = create_access_token(user.id, user.org_id, user.role, user.email, user.full_name, user.token_version)
+    refresh_token = create_refresh_token(user.id, user.org_id, user.role, user.email, user.full_name, user.token_version)
     return {
-        "access_token": token,
+        "access_token": access_token,
+        "refresh_token": refresh_token,
+        "expires_in_seconds": ACCESS_TOKEN_EXPIRE_MINUTES * 60,
         "token_type": "bearer",
         "user": {"id": user.id, "email": user.email, "role": user.role, "org_id": user.org_id},
     }
@@ -70,9 +90,12 @@ def login(req: LoginRequest, db: Session = Depends(get_db)):
         raise HTTPException(status_code=401, detail="Invalid email or password")
 
     tv = int(user.token_version or 1)
-    token = create_access_token(user.id, user.org_id, user.role, user.email, user.full_name, tv)
+    access_token = create_access_token(user.id, user.org_id, user.role, user.email, user.full_name, tv)
+    refresh_token = create_refresh_token(user.id, user.org_id, user.role, user.email, user.full_name, tv)
     return {
-        "access_token": token,
+        "access_token": access_token,
+        "refresh_token": refresh_token,
+        "expires_in_seconds": ACCESS_TOKEN_EXPIRE_MINUTES * 60,
         "token_type": "bearer",
         "user": {
             "id": user.id,
@@ -84,6 +107,47 @@ def login(req: LoginRequest, db: Session = Depends(get_db)):
     }
 
 
+@router.post("/refresh")
+def refresh_access_token(req: RefreshRequest, db: Session = Depends(get_db)):
+    try:
+        payload = jwt.decode(req.refresh_token, settings.JWT_SECRET, algorithms=[ALGORITHM])
+        if payload.get("type") != "refresh":
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh token type")
+        user_id = payload.get("sub")
+        jti = payload.get("jti")
+        token_tv = int(payload.get("tv", 1))
+    except jwt.PyJWTError:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired refresh token")
+
+    if is_token_revoked(jti):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh token revoked")
+
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
+
+    if int(user.token_version or 1) != token_tv:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh token invalidated due to role change")
+
+    new_access = create_access_token(
+        user.id, user.org_id, user.role, user.email, user.full_name, int(user.token_version or 1)
+    )
+    return {
+        "access_token": new_access,
+        "expires_in_seconds": ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        "token_type": "bearer",
+    }
+
+
+@router.post("/logout")
+def logout(current_user=Depends(get_current_user)):
+    ttl = 900
+    if current_user.exp:
+        ttl = max(60, int(current_user.exp - time.time()))
+    revoke_token_jti(current_user.jti, ttl_seconds=ttl)
+    return {"status": "logged_out", "token_revoked": True}
+
+
 @router.patch("/users/{user_id}/role")
 def update_user_role(
     user_id: str,
@@ -91,7 +155,6 @@ def update_user_role(
     current_user=Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Admin role update: increments token_version & clears Redis auth cache for instant revocation."""
     if current_user.role != "ADMIN":
         raise HTTPException(status_code=403, detail="Only ADMIN can update user roles")
     new_role = req.role.upper()

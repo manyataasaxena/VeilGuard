@@ -1,5 +1,5 @@
 import re
-from sqlalchemy import func
+from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 from app.models.db_models import Document, DocumentChunk
 from app.services.ingestion import get_embeddings_batch
@@ -31,15 +31,13 @@ def hybrid_rbac_search(
     query: str,
     top_k: int = 4,
     mode: str = "rerank",
+    query_vec: list[float] | None = None,
 ) -> list[dict]:
-    """
-    mode options for Retrieval Ablation:
-      - 'dense'  : pgvector cosine similarity only
-      - 'bm25'   : PostgreSQL TSVECTOR OR-query full-text search
-      - 'hybrid' : Reciprocal Rank Fusion (RRF k=60)
-      - 'rerank' : RRF + Stage-2 coverage reranker (Production default)
-    """
-    # 1. Set PostgreSQL session variables for RLS enforcement at DB level
+    try:
+        db.execute(text("SET LOCAL ROLE veilguard_app"))
+    except Exception:
+        db.rollback()
+
     try:
         db.execute(func.set_config("app.current_org_id", org_id, True))
         db.execute(func.set_config("app.current_user_role", user_role, True))
@@ -48,12 +46,12 @@ def hybrid_rbac_search(
 
     vec_rows = []
     if mode in ("dense", "hybrid", "rerank"):
-        query_vec = get_embeddings_batch([query])[0]
+        vec = query_vec if query_vec is not None else get_embeddings_batch([query])[0]
         vec_rows = (
             db.query(
                 DocumentChunk,
                 Document.filename,
-                DocumentChunk.embedding.cosine_distance(query_vec).label("distance"),
+                DocumentChunk.embedding.cosine_distance(vec).label("distance"),
             )
             .join(Document, DocumentChunk.doc_id == Document.id)
             .filter(

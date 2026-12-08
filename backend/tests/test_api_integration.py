@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 from types import SimpleNamespace
@@ -9,8 +10,10 @@ os.environ.setdefault("REDIS_URL", "redis://localhost:6379/0")
 os.environ.setdefault("JWT_SECRET", "ci_test_secret_key_that_is_at_least_32_bytes_long")
 
 from app.main import app
-from app.core.database import get_db
+from app.core.database import get_db, run_safe_migrations
 from app.core.security import create_access_token
+from app.services.guardrails import redact_pii
+from app.services.retrieval import hybrid_rbac_search
 
 client = TestClient(app)
 
@@ -83,7 +86,6 @@ def test_auth_me_and_role_downgrade_revocation():
             assert r_ok.status_code == 200
             assert r_ok.json()["role"] == "ADMIN"
 
-            # Downgrade u1 from ADMIN -> INTERN (increments DB token_version -> 2 & deletes Redis cache)
             r_down = client.patch(
                 "/auth/users/u1/role",
                 headers={"Authorization": f"Bearer {old_admin_tok}"},
@@ -93,9 +95,25 @@ def test_auth_me_and_role_downgrade_revocation():
             assert r_down.json()["new_role"] == "INTERN"
             assert r_down.json()["token_version"] == 2
 
-            # Old ADMIN token (tv=1) MUST be immediately rejected with 401!
             r_revoked = client.get("/auth/me", headers={"Authorization": f"Bearer {old_admin_tok}"})
             assert r_revoked.status_code == 401
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_role_downgrade_fails_secure_when_redis_is_down():
+    db = _mock_db(user_role="INTERN", token_version=2)
+    app.dependency_overrides[get_db] = lambda: db
+    try:
+        from redis.exceptions import ConnectionError as RedisConnErr
+        broken_redis = MagicMock()
+        broken_redis.get.side_effect = RedisConnErr("Redis cluster down")
+
+        with patch("app.core.security.redis_client", broken_redis):
+            old_tok = create_access_token("u1", "org1", "ADMIN", token_version=1)
+            r = client.get("/auth/me", headers={"Authorization": f"Bearer {old_tok}"})
+            assert r.status_code == 401
+            assert "invalidated" in r.json()["detail"].lower()
     finally:
         app.dependency_overrides.clear()
 
@@ -236,3 +254,57 @@ def test_admin_endpoints_enforce_rbac():
             assert r_budget.json()["monthly_token_limit"] == 250000
     finally:
         app.dependency_overrides.clear()
+
+
+def test_audit_logs_cryptographic_hash_chaining_integrity():
+    from app.api.chat import create_hash_chained_audit_log
+    db = MagicMock()
+    last_log = SimpleNamespace(record_hash="GENESIS_HASH_1234567890abcdef")
+    db.query.return_value.filter.return_value.order_by.return_value.first.return_value = last_log
+
+    log = create_hash_chained_audit_log(
+        db=db,
+        org_id="org1",
+        user_id="u1",
+        user_role="ADMIN",
+        query_masked="Check policy",
+        pii_entities_found=[],
+        injection_blocked=False,
+        latency_ms=45.2,
+    )
+    assert log.prev_record_hash == "GENESIS_HASH_1234567890abcdef"
+    assert len(log.record_hash) == 64
+    expected = hashlib.sha256("GENESIS_HASH_1234567890abcdef:org1:u1:Check policy:False:45.2".encode()).hexdigest()
+    assert log.record_hash == expected
+
+
+def test_ner_redacts_contextual_person_names_and_addresses():
+    text = "Applicant Rahul Verma lives at Flat 402, MG Road, Mumbai 400001 and PAN ABCDE1234F."
+    masked, entities = redact_pii(text)
+    assert "<PERSON_REDACTED>" in masked
+    assert "<ADDRESS_REDACTED>" in masked
+    assert "<PAN_REDACTED>" in masked
+    assert "Rahul Verma" not in masked
+    assert set(["PERSON_NAME", "PHYSICAL_ADDRESS", "PAN_CARD"]).issubset(set(entities))
+
+
+def test_retrieval_sets_rls_session_config_and_forces_rls_migration():
+    db = MagicMock()
+    db.query.return_value.join.return_value.filter.return_value.order_by.return_value.limit.return_value.all.return_value = []
+    with patch("app.services.retrieval.get_embeddings_batch", return_value=[[0.1] * 384]):
+        hybrid_rbac_search(db=db, org_id="org_test", user_role="INTERN", query="bonus")
+
+    exec_calls = [str(c.args[0]) for c in db.execute.call_args_list]
+    assert any("set_config" in s for s in exec_calls)
+
+    executed_ddl = []
+    mock_conn = MagicMock()
+    mock_conn.execute.side_effect = lambda s: executed_ddl.append(str(s))
+    mock_ctx = MagicMock()
+    mock_ctx.__enter__.return_value = mock_conn
+    mock_ctx.__exit__.return_value = False
+    with patch("app.core.database.engine.begin", return_value=mock_ctx):
+        run_safe_migrations()
+    joined = "\n".join(executed_ddl).upper()
+    assert "FORCE ROW LEVEL SECURITY" in joined
+    assert "CREATE POLICY RLS_DOC_CHUNKS_TENANT_ROLE" in joined

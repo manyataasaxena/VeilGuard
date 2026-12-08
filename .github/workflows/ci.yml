@@ -18,9 +18,9 @@ jobs:
       - name: Install backend dependencies
         working-directory: backend
         run: pip install -r requirements.txt
-      - name: Run Pytest security & integration suite with coverage
+      - name: Run Pytest suite with 80% coverage gate
         working-directory: backend
-        run: python -m pytest --cov=app -v
+        run: python -m pytest --cov=app --cov-fail-under=80 -v
 
   frontend-typecheck:
     runs-on: ubuntu-latest

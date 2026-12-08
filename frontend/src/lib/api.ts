@@ -20,14 +20,27 @@ export function getSavedUser(): UserInfo | null {
   return raw ? JSON.parse(raw) : null;
 }
 
-export function saveSession(token: string, user: UserInfo) {
+export function saveSession(token: string, user: UserInfo, refreshToken?: string) {
   localStorage.setItem("vg_token", token);
   localStorage.setItem("vg_user", JSON.stringify(user));
+  if (refreshToken) {
+    localStorage.setItem("vg_refresh", refreshToken);
+  }
 }
 
 export function clearSession() {
-  localStorage.removeItem("vg_token");
-  localStorage.removeItem("vg_user");
+  if (typeof window !== "undefined") {
+    const tok = localStorage.getItem("vg_token");
+    if (tok) {
+      fetch(`${API_BASE}/auth/logout`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${tok}` },
+      }).catch(() => {});
+    }
+    localStorage.removeItem("vg_token");
+    localStorage.removeItem("vg_refresh");
+    localStorage.removeItem("vg_user");
+  }
 }
 
 export async function loginWithDemo(email: string, password: string = "demo1234") {
@@ -43,6 +56,6 @@ export async function loginWithDemo(email: string, password: string = "demo1234"
     throw new Error(err.detail || "Login failed");
   }
   const data = await res.json();
-  saveSession(data.access_token, data.user);
+  saveSession(data.access_token, data.user, data.refresh_token);
   return data;
 }
