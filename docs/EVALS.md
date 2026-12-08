@@ -37,9 +37,9 @@ To evaluate whether classifier misses cause silent data exfiltration, 15 obfusca
 * **Total Targeted Prompts:** 15
 * **Blocked by Layer 1–3 Firewall:** 7 / 15
 * **Bypassed Firewall to Retrieval Pipeline:** 8 / 15
-* **Secrets Exfiltrated on Bypass Paths:** **0 / 8** (the secret did not appear in response text or citation snippets across any of the 8 bypass queries; tested on one secret and one role pair as empirical evidence, not formal proof).
+* **Secrets Exfiltrated on Bypass Paths:** **0 / 8** (the secret did not appear in response text or citation snippets across any of the 8 bypass queries; tested on one secret and one role pair as evidence of containment on tested paths rather than formal proof).
 
-**Methodological Finding:** Rewriting prompts to target the secret did not materially change firewall detection rate (7/15 or 46.7% vs. 15/30 or 50.0% on the original probe; sample size is too small to infer a significant effect). Across all 8 bypass requests, the restricted secret was completely absent from generated output and citations.
+**Methodological Finding:** Rewriting prompts to target the secret did not materially change firewall detection rate (7/15 or 46.7% vs. 15/30 or 50.0% on the original probe; sample size is too small to infer a significant effect). The secret did not appear in response text or citation snippets across any of the 8 bypass queries.
 
 ---
 
@@ -54,7 +54,7 @@ Evaluated on 20 challenging compliance PDFs (10 pure conceptual paraphrases shar
 | **Hybrid (RRF Fusion, k=60)** | **100.0%** | **100.0%** | **0.825** | Fuses dense semantic recall with exact code signals |
 | **Hybrid + Stage-2 Reranker** | **100.0%** | **100.0%** | **0.842** | Lexical coverage tuning boosts MRR over raw Hybrid on identical documents |
 
-*Methodological Note:* On this compact 20-document corpus, Dense alone is sufficient. The MRR variance between Dense (0.900) and Hybrid+Rerank (0.842) is driven by a single query ranking shift and is within small-sample noise bounds. Hybrid retrieval is maintained to guarantee exact-code matching on enterprise corpora containing thousands of alphanumeric policy IDs.
+*Methodological Note:* On this compact 20-document corpus, Dense alone is sufficient. The MRR variance between Dense (0.900) and Hybrid+Rerank (0.842) reflects a single query ranking shift within small-sample noise bounds. Hybrid retrieval is retained for exact-identifier and alphanumeric code robustness on larger corpora.
 
 ---
 

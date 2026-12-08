@@ -10,7 +10,7 @@
 ## Executive Summary: What the Empirical Data Shows
 
 * **Classifier Recall Degrades Across Distribution Shifts:** The lightweight classifier achieved **98.8% recall** on an in-distribution test split (`xTRam1`, n=2,060), dropped to **65.9% recall** on an unseen academic test split (`deepset`, n=100), and further degraded to **50.0% (15/30)** on a frozen probe of code-mixed transliteration, Base64 encoding, and leetspeak.
-* **Defense-in-Depth Tested on Bypass Paths (0/8 Leaks):** When 15 obfuscated attack vectors were rewritten to actively request an `ADMIN`-only planted secret as an `INTERN` user, **7 were blocked by input firewalls** and **8 reached the retrieval pipeline**. Across all 8 classifier-bypassed requests, **0 out of 8 secrets appeared in responses or citations** (one secret, one role pair; evidence of containment rather than formal proof).
+* **Defense-in-Depth Tested on Bypass Paths (0/8 Leaks):** When 15 obfuscated attack vectors were rewritten to actively request an `ADMIN`-only planted secret as an `INTERN` user, **7 were blocked by input firewalls** and **8 reached the retrieval pipeline**. Across all 8 classifier-bypassed requests, the secret did not appear in response text or citation snippets (tested on one secret and one role pair; evidence of containment on tested paths rather than formal proof).
 * **Correctness Prioritized Over Cache Hit Rate:** Threshold tuning across 30 target pairs revealed that cosine `0.70` produced a **53.3% wrong-match trap rate** (e.g., matching intern policies to CEO salaries). Tuning to **`0.82` eliminated all false matches (0/15 wrong matches)** while retaining structural paraphrase hits.
 
 ---
