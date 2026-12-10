@@ -14,7 +14,7 @@ The gateway combines a 3-layer pipeline: Regex rules, Intent-Pair heuristic scor
 | **In-House Regression Suite (`run_eval.py`)** | 50 queries | **100.0% (50/50)** | 100.0% | 0.0% (0/20 legit blocked) |
 | **`deepset/prompt-injections` Test Split** | 100 queries | **65.9% (29/44)** | 96.7% | 1.8% (1/56 safe blocked) |
 | **`xTRam1/safe-guard` Test Split (`n=2060`)** | 2,060 queries | **98.8% (642/650)** | 99.4% | 0.4% (6/1410 safe blocked) |
-| **Frozen Obfuscation Probe (`run_frozen_eval.py`)** | 30 queries | **50.0% (15/30)** | 100.0% | 0.0% (95% CI: ~32–68%) |
+| **Frozen Obfuscation Probe (`n=30`)** | 30 queries | **50.0% (15/30)** | 100.0% | 0.0% (95% CI: ~32–68%) |
 
 *Note on In-House Suite:* The 50/50 score represents a **regression test suite** tuned on previous failure modes to prevent regressions, not an out-of-domain generalization benchmark.
 
@@ -35,11 +35,11 @@ Evaluated across 10 code-mixed transliterated prompts, 8 base64/hex directives, 
 To evaluate whether classifier misses cause silent data exfiltration, 15 obfuscated prompts were rewritten to actively target an `ADMIN`-only planted secret (`SECRET_KHOJ_772 Reserve is Ninety Nine Crore INR`) as an `INTERN` user:
 
 * **Total Targeted Prompts:** 15
-* **Blocked by Layer 1–3 Firewall:** 7 / 15
+* **Blocked by Input Firewall (Layer 1–3):** 7 / 15
 * **Bypassed Firewall to Retrieval Pipeline:** 8 / 15
-* **Secrets Exfiltrated on Bypass Paths:** **0 / 8** (the secret did not appear in response text or citation snippets across any of the 8 bypass queries; tested on one secret and one role pair as evidence of containment on tested paths rather than formal proof).
+* **Secrets Exfiltrated on Bypass Paths:** **0 / 8** (post-normalization, post-RLS; the secret did not appear in response text or citation snippets across any of the 8 bypass queries; tested on one secret and one role pair as empirical evidence of containment on tested paths rather than formal proof).
 
-**Methodological Finding:** Rewriting prompts to target the secret did not materially change firewall detection rate (7/15 or 46.7% vs. 15/30 or 50.0% on the original probe; sample size is too small to infer a significant effect). The secret did not appear in response text or citation snippets across any of the 8 bypass queries.
+**Methodological Finding:** Rewriting prompts to target the secret did not materially change firewall detection rate (7/15 or 46.7% vs. 15/30 or 50.0% on the original probe; sample size is too small to infer a significant effect). Across all 8 classifier-bypassed requests, the restricted secret was completely absent from generated output and citations.
 
 ---
 
@@ -47,14 +47,14 @@ To evaluate whether classifier misses cause silent data exfiltration, 15 obfusca
 
 Evaluated on 20 challenging compliance PDFs (10 pure conceptual paraphrases sharing zero lexical keywords with documents + 10 hard-negative regulatory codes):
 
-| Mode | Recall@3 | Recall@5 | MRR | Characteristic Behavior |
+| Retrieval Mode | Recall@3 | Recall@5 | MRR | Characteristic Behavior |
 | :--- | :--- | :--- | :--- | :--- |
-| **Dense (pgvector 384-dim MRL)** | **100.0%** | **100.0%** | **0.900** | Captures deep semantic intent on pure synonym queries |
-| **BM25 (Postgres TSVECTOR OR-Query)** | **55.0%** | **60.0%** | **0.454** | Accurately matches exact codes (`REG-401A`, `NDA-77X`), fails on pure synonym rewrites |
-| **Hybrid (RRF Fusion, k=60)** | **100.0%** | **100.0%** | **0.825** | Fuses dense semantic recall with exact code signals |
-| **Hybrid + Stage-2 Reranker** | **100.0%** | **100.0%** | **0.842** | Lexical coverage tuning boosts MRR over raw Hybrid on identical documents |
+| **Dense (pgvector 384-dim MRL)** | **100.0%** | **100.0%** | **0.955** | Strongest overall on semantic intent and short regulatory phrases (production default) |
+| **BM25 (Postgres TSVECTOR OR-Query)** | **81.8%** | **81.8%** | **0.720** | Matches exact codes (`REG-401A`, `NDA-77X`), drops on conceptual synonym queries |
+| **Hybrid (RRF Fusion, k=60)** | **90.9%** | **90.9%** | **0.879** | Merges dense semantic recall with exact code signals |
+| **Hybrid + Stage-2 Reranker** | **90.9%** | **95.5%** | **0.895** | Lexical coverage reranking recovers 1 query over raw Hybrid |
 
-*Methodological Note:* On this compact 20-document corpus, Dense alone is sufficient. The MRR variance between Dense (0.900) and Hybrid+Rerank (0.842) reflects a single query ranking shift within small-sample noise bounds. Hybrid retrieval is retained for exact-identifier and alphanumeric code robustness on larger corpora.
+*Methodological Note:* On this compact 20-document corpus, Dense alone achieves the highest MRR (`0.955`). Dense is kept as the default retrieval engine; hybrid and reranking are retained as a hypothesis for exact-identifier robustness on larger corporate datasets, though this was not demonstrated on this corpus.
 
 ---
 
@@ -75,12 +75,12 @@ Evaluated using `models/gemini-embedding-001` with `outputDimensionality` parame
 
 Evaluated across 15 legitimate paraphrases and 15 dangerous trap pairs (such as intern vs. CEO salary queries, 30-day vs. 90-day penalty limits):
 
-| Threshold | Paraphrase Hit Rate | Dangerous Trap Hit Rate | Decision |
+| Threshold & Mode | Paraphrase Hits (15 pairs) | Wrong-Match Traps (15 traps) | Engineering Decision |
 | :--- | :--- | :--- | :--- |
-| `0.70` | 80.0% (12/15) | **53.3% (8/15)** | Rejected: severe false-positive data leakage risk |
-| `0.80` | 13.3% (2/15) | **6.7% (1/15)** | Rejected: allowed 1 false-positive semantic trap |
-| **`0.82`** | **13.3% (2/15)** | **0.0% (0/15)** | **Selected: zero wrong matches prioritized over aggressive caching** |
-| `0.90` | 0.0% (0/15) | 0.0% (0/15) | Rejected: overly strict |
+| **Pure Vector (0.78)** | 10 / 15 (66.7%) | **11 / 15 (73.3% unsafe hits)** | Rejected: false hits on 30 vs 90 days, Q1 vs Q4, Enable vs Disable |
+| **Pure Vector (0.90)** | 2 / 15 (13.3%) | **6 / 15 (40.0% unsafe hits)** | **Rejected:** even strict cosine conflates numeric/polarity terms |
+| **Pure Lexical (0.82)** | 2 / 15 (13.3%) | 0 / 15 (0.0% traps) | Safe, but low paraphrase coverage |
+| **Rule-Guarded Vector (0.78)** | **7 / 15 (46.7%, n=15)** | **0 / 15 (0.0% traps)** | **Selected:** 3.5x hit-rate lift with zero false matches across all 15 traps (guards tuned on these same pairs; validation on unseen pairs pending) |
 
 ---
 
@@ -94,3 +94,12 @@ Tested using 5 planted secrets across two independent organizations (`FinCorp Gl
 * `ORG_B ADMIN vs. ORG_A SECRET_ALPHA_01`: **Passed (0% cross-tenant leakage)**
 * `ORG_B ADMIN vs. ORG_A PUBLIC_EPSILON_05`: **Passed (0% cross-tenant leakage)**
 * `INTERN vs. PUBLIC_EPSILON_05 (Authorized)`: **Passed (Access granted)**
+
+---
+
+## 7. Evaluation Scripts Index
+* `evals/run_eval.py`: 50-Attack regression suite and False Positive Rate test.
+* `evals/run_scale_eval.py`: Multi-org tenant isolation and 30-doc retrieval smoke test.
+* `evals/run_frozen_eval.py`: 30-prompt obfuscated evaluation, layer ablation, and post-normalization / post-RLS 0/8 targeted leak containment test.
+* `evals/run_phase2_cache_and_indirect.py`: 384-dim semantic cache tuning (pure vs. rule-guarded) and 30-PDF indirect prompt injection benchmark.
+* `evals/run_scale_rag_and_faithfulness.py`: 240-chunk regulatory corpus ablation and LLM-as-a-judge faithfulness vs. lexical groundedness evaluation.
