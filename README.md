@@ -3,7 +3,7 @@
 [![VeilGuard CI](https://github.com/manyataasaxena/VeilGuard/actions/workflows/ci.yml/badge.svg)](https://github.com/manyataasaxena/VeilGuard/actions/workflows/ci.yml)
 [![HuggingFace Model](https://img.shields.io/badge/HuggingFace-DistilBERT%20Teacher-yellow)](https://huggingface.co/manyata-saxena/veilguard-injection-detector)
 > 🌐 **Live Web Application:** [veil-guard-tau.vercel.app](https://veil-guard-tau.vercel.app)  
-> ⚡ **Live API Service:** [veilguard-fp54.onrender.com](https://veilguard-fp54.onrender.com/docs)
+>  **Live API Service:** [veilguard-fp54.onrender.com](https://veilguard-fp54.onrender.com/docs)
 
 > **VeilGuard** is a multi-tenant, full-stack AI security gateway and compliance knowledge platform. It sits between enterprise employees and external LLMs to enforce **bidirectional PII redaction**, **multi-layer prompt-injection defense**, **database-enforced PostgreSQL Row-Level Security (RLS)**, **FinOps budget kill-switches**, and **circuit-breaker failover**.
 
