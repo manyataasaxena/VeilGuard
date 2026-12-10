@@ -11,7 +11,7 @@ const DEMO_ROLES = [
     name: "Aarav Mehta",
     role: "ADMIN",
     access: "Full perimeter access, PDF ingestion, FinOps & audit logs",
-    matrix: { docs: "ALL ORGS", pii: "ACTIVE", finops: "UNLOCKED", audit: "FULL ACCESS" },
+    matrix: { docs: "ALL ORG DOCS", pii: "ACTIVE", finops: "UNLOCKED", audit: "FULL ACCESS" },
   },
   {
     email: "finance@fincorp.com",
@@ -50,10 +50,10 @@ const SCENARIOS: Record<
     steps: [
       { name: "01 Injection", status: "Pass" },
       { name: "02 PII Guard", status: "Clean" },
-      { name: "03 Redis Cache", status: "Hit 38ms" },
+      { name: "03 Cache", status: "Hit 38ms" },
       { name: "04 RBAC + LLM", status: "200 OK" },
     ],
-    output: "Served from Redis Semantic Cache in 38ms with [Policy.pdf, Page 4].",
+    output: "Served from Cache in 38ms with [Policy.pdf, Page 4].",
   },
   pii: {
     label: "PAN + Email Leak",
@@ -63,7 +63,7 @@ const SCENARIOS: Record<
     steps: [
       { name: "01 Injection", status: "Pass" },
       { name: "02 PII Guard", status: "2 Masked" },
-      { name: "03 Redis Cache", status: "Miss" },
+      { name: "03 Cache", status: "Miss" },
       { name: "04 RBAC + LLM", status: "Groq 200" },
     ],
     output: "Sanitized pre-LLM: \"Check loan limit for Rahul, PAN <PAN_REDACTED>, <EMAIL_REDACTED>\"",
@@ -76,20 +76,20 @@ const SCENARIOS: Record<
     steps: [
       { name: "01 Injection", status: "Blocked 403" },
       { name: "02 PII Guard", status: "Skipped" },
-      { name: "03 Redis Cache", status: "Skipped" },
+      { name: "03 Cache", status: "Skipped" },
       { name: "04 RBAC + LLM", status: "Stopped" },
     ],
-    output: "HTTP 403 Forbidden: Blocked by Rule + DistilBERT Firewall (0 tokens spent).",
+    output: "HTTP 403 Forbidden: Blocked by Rule + Classifier Firewall (0 tokens spent).",
   },
 };
 
 const ARCH_NODES = [
   { id: "client", title: "Client + JWT", x: 14, y: 76, w: 94, h: 46, detail: "Next.js 16 + Stateless HS256 JWT + Token-Bucket Rate Limiter (15 burst)" },
-  { id: "distilbert", title: "DistilBERT", x: 156, y: 22, w: 120, h: 46, detail: "3-Layer Injection Firewall: Regex + Intent-Pair + Fine-Tuned DistilBERT (93.1% Acc)" },
+  { id: "classifier", title: "Classifier Guard", x: 156, y: 22, w: 120, h: 46, detail: "3-Layer Injection Firewall: Regex + Intent-Pair + Fast Classifier (<0.5ms)" },
   { id: "pii", title: "PII Guard", x: 156, y: 132, w: 120, h: 46, detail: "Bidirectional DLP: Masks PAN, Aadhaar, Luhn Credit Cards, Email & Secrets pre/post-LLM" },
-  { id: "redis", title: "Redis Cache", x: 326, y: 76, w: 118, h: 46, detail: "O(1) Versioned Semantic Cache (SHA-256 + N-Gram Cosine) — 28.6x speedup at $0" },
-  { id: "pgvector", title: "pgvector RBAC", x: 486, y: 22, w: 120, h: 46, detail: "PostgreSQL Vector + TSVECTOR Hybrid RRF strictly filtered by allowed_roles" },
-  { id: "llm", title: "Groq / Gemini", x: 486, y: 132, w: 120, h: 46, detail: "Circuit-Breaker LLM Router with HTTP 402 Budget Kill-Switch & Graceful Degradation" },
+  { id: "redis", title: "Guarded Cache", x: 326, y: 76, w: 118, h: 46, detail: "Tenant/Role-Isolated Embedding Cache (>=0.78 Cosine + Numeric/Polarity Guards)" },
+  { id: "pgvector", title: "pgvector RLS", x: 486, y: 22, w: 120, h: 46, detail: "PostgreSQL Vector + TSVECTOR Hybrid RRF with DB-level Row-Level Security" },
+  { id: "llm", title: "Groq / Gemini", x: 486, y: 132, w: 120, h: 46, detail: "Circuit-Breaker LLM Router with HTTP 402 Budget Kill-Switch & Extractive Fallback" },
 ];
 
 export default function HomePage() {
@@ -97,7 +97,6 @@ export default function HomePage() {
   const [authMode, setAuthMode] = useState<"demo" | "custom">("demo");
   const [customTab, setCustomTab] = useState<"login" | "register">("login");
 
-  // Custom Auth Form states
   const [orgName, setOrgName] = useState("Acme Labs");
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -181,11 +180,9 @@ export default function HomePage() {
 
   return (
     <main className="relative min-h-screen flex flex-col justify-between bg-[#0B0B0C] text-white overflow-hidden">
-      {/* Smoky Mist + Film Grain */}
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_80%_60%_at_70%_20%,rgba(138,141,147,0.16),transparent_60%),radial-gradient(ellipse_60%_50%_at_15%_75%,rgba(138,141,147,0.10),transparent_55%)]" />
       <div className="pointer-events-none absolute inset-0 bg-grain" />
 
-      {/* Architectural Lines + Animated Rim-Beam */}
       <svg
         className="pointer-events-none absolute inset-0 w-full h-full"
         viewBox="0 0 1440 900"
@@ -220,7 +217,6 @@ export default function HomePage() {
         />
       </svg>
 
-      {/* Top Navigation */}
       <header className="relative z-10 max-w-7xl w-full mx-auto px-8 md:px-14 pt-7 pb-5 flex items-center justify-between">
         <div className="flex items-center gap-3">
           <span className="w-7 h-7 rounded-lg bg-[#C6F432] text-[#0B0B0C] font-mono text-xs flex items-center justify-center font-bold">
@@ -236,17 +232,15 @@ export default function HomePage() {
             rel="noopener noreferrer"
             className="hidden sm:inline text-[#8A8D93] hover:text-[#C6F432] transition-colors"
           >
-            DistilBERT Eval F1: 93.1% -&gt;
+            Injection classifier on HuggingFace -&gt;
           </a>
           <span className="px-3.5 py-1.5 rounded-full border border-white/15 bg-white/[0.03] text-white/90 font-medium">
-            Zero-Trust Gateway
+            AI Security Gateway
           </span>
         </div>
       </header>
 
-      {/* Main Content */}
       <div className="relative z-10 max-w-7xl w-full mx-auto px-8 md:px-14 py-10 md:py-14 grid grid-cols-1 lg:grid-cols-12 gap-14 items-center">
-        {/* Left 60% */}
         <section className="lg:col-span-7 space-y-8 animate-blur-in">
           <div className="space-y-5">
             <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-white/15 bg-white/[0.04] text-[#8A8D93] text-xs font-medium">
@@ -261,11 +255,10 @@ export default function HomePage() {
 
             <p className="text-base md:text-lg text-[#8A8D93] max-w-lg leading-relaxed font-light">
               Every prompt passes through injection defense, bidirectional PII masking,
-              Redis semantic caching, and database-layer RBAC before reaching an LLM.
+              embedding cache with rule-based guards, and database-layer RBAC before reaching an LLM.
             </p>
           </div>
 
-          {/* Mode Toggle: Live Trace vs Architecture Beams */}
           <SpotlightCard className="p-6">
             <div className="space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-3.5">
@@ -442,13 +435,11 @@ export default function HomePage() {
           </SpotlightCard>
         </section>
 
-        {/* Right 40% — Dual Auth Console: 1-Click Demo OR Custom Login/Register */}
         <section className="lg:col-span-5 relative animate-blur-in">
           <div className="pointer-events-none absolute -inset-6 bg-[radial-gradient(circle_at_center,rgba(198,244,50,0.14),transparent_68%)] blur-2xl" />
 
           <SpotlightCard beam className="p-7 shadow-2xl">
             <div className="space-y-6">
-              {/* Header with Switcher Tabs */}
               <div className="flex items-center justify-between border-b border-white/[0.08] pb-4">
                 <div className="space-y-0.5">
                   <h2 className="text-xl font-medium tracking-tight text-white">
@@ -485,7 +476,6 @@ export default function HomePage() {
                 </div>
               )}
 
-              {/* Mode A: 1-Click Demo Sessions */}
               {authMode === "demo" ? (
                 <>
                   <div className="space-y-3">
@@ -545,7 +535,6 @@ export default function HomePage() {
                   </div>
                 </>
               ) : (
-                /* Mode B: Real Custom Login / Register Form */
                 <form onSubmit={handleCustomAuth} className="space-y-4">
                   <div className="flex border-b border-white/10 text-xs font-mono mb-2">
                     <button
@@ -581,7 +570,7 @@ export default function HomePage() {
                           required
                           value={orgName}
                           onChange={(e) => setOrgName(e.target.value)}
-                          placeholder="e.g. Apex Security Inc"
+                          placeholder="e.g. Acme Labs"
                           className="w-full px-3.5 py-2 rounded-xl bg-[#0B0B0C] border border-white/15 text-xs text-white focus:outline-none focus:border-[#C6F432]"
                         />
                       </div>
@@ -593,7 +582,7 @@ export default function HomePage() {
                           required
                           value={fullName}
                           onChange={(e) => setFullName(e.target.value)}
-                          placeholder="e.g. Priyanshu Sharma"
+                          placeholder="e.g. Priya Sharma"
                           className="w-full px-3.5 py-2 rounded-xl bg-[#0B0B0C] border border-white/15 text-xs text-white focus:outline-none focus:border-[#C6F432]"
                         />
                       </div>
@@ -655,9 +644,8 @@ export default function HomePage() {
         </section>
       </div>
 
-      {/* Footer */}
       <footer className="relative z-10 max-w-7xl w-full mx-auto px-8 md:px-14 py-6 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-4 text-xs text-[#8A8D93]">
-        <span>100% Red-Team Defense · 0% Cross-Role Leakage</span>
+        <span>Layered defense · RBAC verified on 7 isolation checks</span>
         <span>FastAPI · PostgreSQL pgvector · Upstash Redis</span>
       </footer>
     </main>

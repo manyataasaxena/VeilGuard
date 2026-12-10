@@ -22,7 +22,7 @@ const instrumentSerif = Instrument_Serif({
 });
 
 export const metadata: Metadata = {
-  title: "VeilGuard | Enterprise Zero-Trust AI Gateway",
+  title: "VeilGuard | Enterprise AI Security Gateway",
   description: "RBAC-enforced RAG, PII redaction firewall, and LLM FinOps gateway.",
 };
 
