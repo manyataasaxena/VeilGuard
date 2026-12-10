@@ -446,7 +446,7 @@ export default function HomePage() {
                     {authMode === "demo" ? "Enter live workspace" : customTab === "login" ? "Sign in to account" : "Create new organization"}
                   </h2>
                   <p className="text-xs text-[#8A8D93]">
-                    {authMode === "demo" ? "1-Click Recruiter access" : "JWT + bcrypt authenticated session"}
+                    {authMode === "demo" ? "One Click access" : "JWT + bcrypt authenticated session"}
                   </p>
                 </div>
 
